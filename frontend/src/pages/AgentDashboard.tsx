@@ -4,6 +4,7 @@ import api from '../api';
 import { PropertyCreate, PropertyRead, PropertyTypeEnum, NotificationRead } from '../types';
 import { Upload, Home, List, AlertCircle, CheckCircle, Bell, Check, ExternalLink } from 'lucide-react';
 import { useNotificationPolling } from '../hooks/useNotificationPolling';
+import { PropertyImageManager } from '../components/PropertyImageManager';
 
 const STATUS_STYLES: Record<string, string> = {
   approved: 'bg-emerald-100 text-emerald-800',
@@ -348,6 +349,13 @@ export const AgentDashboard: React.FC = () => {
                         <td className="px-6 py-4">
                           <p className="font-bold text-[#0A0A0A]">{property.title}</p>
                           <p className="text-sm text-gray-400">{property.neighborhood}</p>
+                          <PropertyImageManager
+                            propertyId={property.id}
+                            images={property.images ?? []}
+                            onImagesChange={(images) => setMyListings(current =>
+                              current.map(item => item.id === property.id ? { ...item, images } : item)
+                            )}
+                          />
                         </td>
                         <td className="px-6 py-4">
                           <span className="capitalize text-sm text-gray-600">{property.property_type.replace('_', ' ')}</span>

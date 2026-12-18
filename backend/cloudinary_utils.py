@@ -20,3 +20,32 @@ async def upload_image(file: UploadFile) -> str:
     contents = await file.read()
     response = cloudinary.uploader.upload(contents, folder="trust_estate")
     return response.get("secure_url")
+
+def delete_image(image_url: str) -> bool:
+    """
+    Delete an uploaded Trust Estate image from Cloudinary.
+
+    Returns False when credentials or a supported Cloudinary URL are unavailable.
+    Callers should keep database deletion authoritative and log failed cleanup.
+    """
+    from urllib.parse import urlparse
+    import re
+
+    if not all(os.getenv(key) for key in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")):
+        return False
+
+    parsed = urlparse(image_url)
+    if parsed.netloc.lower() != f"res.cloudinary.com" or "/image/upload/" not in parsed.path:
+        return False
+
+    public_path = parsed.path.split("/image/upload/", 1)[1]
+    segments = public_path.split("/")
+    if segments and re.fullmatch(r"v\\d+", segments[0]):
+        segments = segments[1:]
+    public_id = "/".join(segments)
+    if not public_id:
+        return False
+    public_id = public_id.rsplit(".", 1)[0]
+
+    response = cloudinary.uploader.destroy(public_id, resource_type="image")
+    return response.get("result") in {"ok", "not found"}

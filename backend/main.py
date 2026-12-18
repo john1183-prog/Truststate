@@ -432,15 +432,129 @@ async def upload_property_image(
         logger.error("Cloudinary image upload failed for property %s: %s", property_id, e)
         raise HTTPException(status_code=500, detail="Image upload failed")
         
+    existing_result = await db.execute(
+        select(models.PropertyImage).where(models.PropertyImage.property_id == property_id)
+    )
+    existing_images = existing_result.scalars().all()
+    make_main = is_main or not existing_images
+    if make_main:
+        for existing_image in existing_images:
+            existing_image.is_main = False
+
     new_image = models.PropertyImage(
         property_id=property_id,
         cloudinary_url=image_url,
-        is_main=is_main
+        is_main=make_main
     )
     db.add(new_image)
     await db.commit()
     await db.refresh(new_image)
     return new_image
+
+@app.put(
+    "/properties/{property_id}/images/{image_id}/main",
+    response_model=schemas.PropertyImageRead,
+)
+async def set_main_property_image(
+    property_id: int,
+    image_id: int,
+    current_user: models.User = Depends(security.get_current_user),
+    db: AsyncSession = Depends(database.get_db),
+):
+    """Set one image as the main image for a property owned by the caller or managed by an admin."""
+    property_result = await db.execute(
+        select(models.Property).where(models.Property.id == property_id)
+    )
+    db_property = property_result.scalar_one_or_none()
+    if not db_property:
+        raise HTTPException(status_code=404, detail="Property not found")
+
+    if not (
+        current_user.role == models.RoleEnum.admin
+        or (current_user.role == models.RoleEnum.agent and db_property.agent_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Not authorized to manage images for this property")
+
+    image_result = await db.execute(
+        select(models.PropertyImage).where(
+            models.PropertyImage.id == image_id,
+            models.PropertyImage.property_id == property_id,
+        )
+    )
+    target_image = image_result.scalar_one_or_none()
+    if not target_image:
+        raise HTTPException(status_code=404, detail="Property image not found")
+
+    images_result = await db.execute(
+        select(models.PropertyImage).where(models.PropertyImage.property_id == property_id)
+    )
+    for image in images_result.scalars().all():
+        image.is_main = image.id == image_id
+
+    await db.commit()
+    await db.refresh(target_image)
+    return target_image
+
+
+@app.delete(
+    "/properties/{property_id}/images/{image_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_property_image(
+    property_id: int,
+    image_id: int,
+    current_user: models.User = Depends(security.get_current_user),
+    db: AsyncSession = Depends(database.get_db),
+):
+    """Delete a property image; only the owning agent or an admin may manage it."""
+    property_result = await db.execute(
+        select(models.Property).where(models.Property.id == property_id)
+    )
+    db_property = property_result.scalar_one_or_none()
+    if not db_property:
+        raise HTTPException(status_code=404, detail="Property not found")
+
+    if not (
+        current_user.role == models.RoleEnum.admin
+        or (current_user.role == models.RoleEnum.agent and db_property.agent_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Not authorized to manage images for this property")
+
+    image_result = await db.execute(
+        select(models.PropertyImage).where(
+            models.PropertyImage.id == image_id,
+            models.PropertyImage.property_id == property_id,
+        )
+    )
+    image = image_result.scalar_one_or_none()
+    if not image:
+        raise HTTPException(status_code=404, detail="Property image not found")
+
+    was_main = image.is_main
+    cloudinary_url = image.cloudinary_url
+    await db.delete(image)
+    await db.flush()
+
+    if was_main:
+        remaining_result = await db.execute(
+            select(models.PropertyImage)
+            .where(models.PropertyImage.property_id == property_id)
+            .order_by(models.PropertyImage.id.asc())
+        )
+        remaining_images = remaining_result.scalars().all()
+        if remaining_images:
+            remaining_images[0].is_main = True
+
+    await db.commit()
+
+    # The database remains authoritative if Cloudinary is temporarily unavailable.
+    # Log a cleanup failure so the orphaned asset can be reconciled operationally.
+    try:
+        if not cloudinary_utils.delete_image(cloudinary_url):
+            logger.warning("Cloudinary asset cleanup was not confirmed for property image %s", image_id)
+    except Exception as exc:
+        logger.warning("Cloudinary asset cleanup failed for property image %s: %s", image_id, exc)
+
 
 # --- Inspection Request Routes ("Schedule a View" / Enquiries) ---
 

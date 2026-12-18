@@ -107,7 +107,7 @@ async def lifespan(app: FastAPI):
                 # Listings attributed to a fabricated agent must not remain
                 # publicly approved or marked verified after retiring that identity.
                 if demo_user.role == models.RoleEnum.agent:
-                    await session.execute(
+                    listing_result = await session.execute(
                         update(models.Property)
                         .where(models.Property.agent_id == demo_user.id)
                         .values(
@@ -115,6 +115,8 @@ async def lifespan(app: FastAPI):
                             is_verified=False,
                         )
                     )
+                    if listing_result.rowcount:
+                        changed = True
         if changed:
             await session.commit()
 

@@ -413,32 +413,37 @@ async def delete_property(
 
 @app.post("/properties/{property_id}/images", response_model=schemas.PropertyImageRead, status_code=status.HTTP_201_CREATED)
 async def upload_property_image(
-    property_id: int, 
-    file: UploadFile = File(...), 
+    property_id: int,
+    file: UploadFile = File(...),
     is_main: bool = False,
     current_user: models.User = Depends(security.get_current_user),
     db: AsyncSession = Depends(database.get_db),
 ):
-    """Uploads an image to Cloudinary and saves the URL. Allowed for admin or owning agent."""
-    # Check if property exists
+    """Upload a property image for its owning agent or an admin."""
+    # Check access before contacting Cloudinary, but do not hold a database lock
+    # while the external upload is in progress.
     result = await db.execute(
-        select(models.Property)
-        .where(models.Property.id == property_id)
-        .with_for_update()
+        select(models.Property).where(models.Property.id == property_id)
     )
     db_property = result.scalar_one_or_none()
     if not db_property:
         raise HTTPException(status_code=404, detail="Property not found")
 
-    is_admin = current_user.role == models.RoleEnum.admin
-    is_owner = current_user.role == models.RoleEnum.agent and db_property.agent_id == current_user.id
+    def can_manage_property(property_row: models.Property) -> bool:
+        return (
+            current_user.role == models.RoleEnum.admin
+            or (
+                current_user.role == models.RoleEnum.agent
+                and property_row.agent_id == current_user.id
+            )
+        )
 
-    if not (is_admin or is_owner):
+    if not can_manage_property(db_property):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to upload images for this property",
         )
-        
+
     try:
         image_url = await cloudinary_utils.upload_image(file)
     except cloudinary_utils.ImageUploadError as exc:
@@ -446,35 +451,83 @@ async def upload_property_image(
     except Exception as exc:
         logger.error("Cloudinary image upload failed for property %s: %s", property_id, exc)
         raise HTTPException(status_code=503, detail="Image upload service is unavailable")
-        
-    existing_result = await db.execute(
-        select(models.PropertyImage).where(models.PropertyImage.property_id == property_id)
-    )
-    existing_images = existing_result.scalars().all()
-    make_main = is_main or not any(image.is_main for image in existing_images)
-    if make_main:
-        for existing_image in existing_images:
-            existing_image.is_main = False
 
-    new_image = models.PropertyImage(
-        property_id=property_id,
-        cloudinary_url=image_url,
-        is_main=make_main
-    )
-    db.add(new_image)
     try:
-        await db.commit()
+        # Re-check under lock: the property may have been deleted or its owner
+        # changed while Cloudinary was processing the file.
+        locked_result = await db.execute(
+            select(models.Property)
+            .where(models.Property.id == property_id)
+            .with_for_update()
+        )
+        locked_property = locked_result.scalar_one_or_none()
+        if not locked_property:
+            raise HTTPException(status_code=404, detail="Property not found")
+        if not can_manage_property(locked_property):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Not authorized to upload images for this property",
+            )
+
+        existing_result = await db.execute(
+            select(models.PropertyImage).where(
+                models.PropertyImage.property_id == property_id
+            )
+        )
+        existing_images = existing_result.scalars().all()
+        make_main = is_main or not any(image.is_main for image in existing_images)
+        if make_main:
+            for existing_image in existing_images:
+                existing_image.is_main = False
+
+        new_image = models.PropertyImage(
+            property_id=property_id,
+            cloudinary_url=image_url,
+            is_main=make_main,
+        )
+        db.add(new_image)
+        await db.flush()
         await db.refresh(new_image)
+        await db.commit()
+        return new_image
+    except HTTPException:
+        await db.rollback()
+        try:
+            if not await run_in_threadpool(cloudinary_utils.delete_image, image_url):
+                logger.warning(
+                    "Cloudinary cleanup was not confirmed after rejected upload for property %s",
+                    property_id,
+                )
+        except Exception as cleanup_exc:
+            logger.warning(
+                "Cloudinary cleanup failed after rejected upload for property %s: %s",
+                property_id,
+                cleanup_exc,
+            )
+        raise
     except Exception as exc:
         await db.rollback()
         try:
             if not await run_in_threadpool(cloudinary_utils.delete_image, image_url):
-                logger.warning("Cloudinary cleanup was not confirmed after failed image save for property %s", property_id)
+                logger.warning(
+                    "Cloudinary cleanup was not confirmed after failed image save for property %s",
+                    property_id,
+                )
         except Exception as cleanup_exc:
-            logger.warning("Cloudinary cleanup failed after image save error for property %s: %s", property_id, cleanup_exc)
-        logger.error("Property image metadata could not be saved for property %s: %s", property_id, exc)
-        raise HTTPException(status_code=500, detail="Image could not be saved. Please retry.")
-    return new_image
+            logger.warning(
+                "Cloudinary cleanup failed after image save error for property %s: %s",
+                property_id,
+                cleanup_exc,
+            )
+        logger.error(
+            "Property image metadata could not be saved for property %s: %s",
+            property_id,
+            exc,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Image could not be saved. Please retry.",
+        )
 
 @app.put(
     "/properties/{property_id}/images/{image_id}/main",

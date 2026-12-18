@@ -104,6 +104,17 @@ async def lifespan(app: FastAPI):
                     text("DELETE FROM auth_sessions WHERE user_id = :user_id"),
                     {"user_id": demo_user.id},
                 )
+                # Listings attributed to a fabricated agent must not remain
+                # publicly approved or marked verified after retiring that identity.
+                if demo_user.role == models.RoleEnum.agent:
+                    await session.execute(
+                        update(models.Property)
+                        .where(models.Property.agent_id == demo_user.id)
+                        .values(
+                            status=models.PropertyStatusEnum.pending,
+                            is_verified=False,
+                        )
+                    )
         if changed:
             await session.commit()
 

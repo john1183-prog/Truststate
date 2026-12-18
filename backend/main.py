@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Query
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -21,12 +22,12 @@ from auth_router import router as auth_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with database.engine.begin() as conn:
-        # Idempotent PostgreSQL schema patch for Legal Services:
-        # - This exists because Base.metadata.create_all() does not alter existing tables or enums.
-        # - It safely upgrades deployed databases (e.g. Neon) that already contain the users table.
-        # - It is temporary/minimal MVP migration infrastructure; a proper migration framework
-        #   (such as Alembic) can be introduced later when schema complexity warrants it.
-        # - Handled safely with IF EXISTS so it executes cleanly on both existing and fresh databases.
+        # Create users first so auth_sessions can reference it on an empty database.
+        await conn.run_sync(
+            lambda sync_conn: models.User.__table__.create(sync_conn, checkfirst=True)
+        )
+
+        # Idempotently add the lawyer role to databases created before Legal Services.
         await conn.execute(text("""
             DO $$
             BEGIN
@@ -39,8 +40,6 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS specializations VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS bio VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS years_of_experience INTEGER;"))
-
-        # Idempotent PostgreSQL schema patch for Authentication (Phase 1):
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS password_hash VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;"))
         await conn.execute(text("UPDATE users SET token_version = 1 WHERE token_version IS NULL;"))
@@ -66,63 +65,43 @@ async def lifespan(app: FastAPI):
             );
         """))
 
-        # Create new tables on startup (for MVP purposes)
+        # Create remaining tables after users and compatibility patches exist.
         await conn.run_sync(models.Base.metadata.create_all)
 
-    # Seed one default agent so the frontend's hardcoded AGENT_ID=1 resolves to a
-    # real row. There was previously no route to create the users that
-    # properties.agent_id depends on at all. Remove this once real signup/auth exists.
+    # Retire only exact legacy demo identities created by older startup seeding.
+    # Preserve rows and relationships, but never present fictional professionals
+    # as verified or allow their known demo credentials to authenticate.
     async with database.AsyncSessionLocal() as session:
-        result = await session.execute(select(models.User))
-        if result.scalars().first() is None:
-            seed_agent = models.User(
-                name="Demo Agent",
-                email="agent@trustestate.ng",
-                phone="2348012345678",
-                role=models.RoleEnum.agent,
-                is_verified=True,
+        legacy_demos = await session.execute(
+            select(models.User).where(
+                models.User.email.in_([
+                    "agent@trustestate.ng",
+                    "adeleke.legal@trustestate.ng",
+                ])
             )
-            session.add(seed_agent)
-            await session.commit()
-
-        lawyer_result = await session.execute(select(models.User).where(models.User.role == models.RoleEnum.lawyer))
-        if lawyer_result.scalars().first() is None:
-            seed_lawyer = models.User(
-                name="Barrister Tunde Adeleke",
-                email="adeleke.legal@trustestate.ng",
-                phone="2348023456789",
-                role=models.RoleEnum.lawyer,
-                specializations="Title Verification, Due Diligence, Governor's Consent Guidance, Contract Drafting",
-                bio="Over 12 years of specialized property law experience across Lagos and Abuja land registries. Focuses on title verification, deed perfection, and governor's consent processing.",
-                years_of_experience=12,
-                is_verified=True,
-                is_active=True,
+        )
+        changed = False
+        for demo_user in legacy_demos.scalars().all():
+            is_known_demo = (
+                demo_user.email == "agent@trustestate.ng"
+                and demo_user.name == "Demo Agent"
+                and demo_user.role == models.RoleEnum.agent
+            ) or (
+                demo_user.email == "adeleke.legal@trustestate.ng"
+                and demo_user.name == "Barrister Tunde Adeleke"
+                and demo_user.role == models.RoleEnum.lawyer
             )
-            session.add(seed_lawyer)
-            await session.commit()
-
-        # Development-only demo-account password backfill (Phase 2):
-        # Existing demo users may have password_hash=NULL if created before authentication.
-        # Production MUST NEVER automatically assign development/demo passwords.
-        if not security.IS_PRODUCTION:
-            dev_pw_hash = security.hash_password("ChangeMe123!")
-
-            agent_res = await session.execute(
-                select(models.User).where(models.User.email == "agent@trustestate.ng")
-            )
-            agent_user = agent_res.scalar_one_or_none()
-            if agent_user and agent_user.password_hash is None:
-                agent_user.password_hash = dev_pw_hash
-                session.add(agent_user)
-
-            lawyer_res = await session.execute(
-                select(models.User).where(models.User.email == "adeleke.legal@trustestate.ng")
-            )
-            lawyer_user = lawyer_res.scalar_one_or_none()
-            if lawyer_user and lawyer_user.password_hash is None:
-                lawyer_user.password_hash = dev_pw_hash
-                session.add(lawyer_user)
-
+            if is_known_demo:
+                if demo_user.is_active or demo_user.is_verified:
+                    demo_user.is_active = False
+                    demo_user.is_verified = False
+                    demo_user.token_version = (demo_user.token_version or 0) + 1
+                    changed = True
+                await session.execute(
+                    text("DELETE FROM auth_sessions WHERE user_id = :user_id"),
+                    {"user_id": demo_user.id},
+                )
+        if changed:
             await session.commit()
 
     yield
@@ -385,7 +364,12 @@ async def delete_property(
     db: AsyncSession = Depends(database.get_db),
 ):
     """Permanently deletes a property (images cascade automatically). Allowed for admin or owning agent."""
-    result = await db.execute(select(models.Property).where(models.Property.id == property_id))
+    result = await db.execute(
+        select(models.Property)
+        .where(models.Property.id == property_id)
+        .options(selectinload(models.Property.images))
+        .with_for_update()
+    )
     db_property = result.scalar_one_or_none()
     if not db_property:
         raise HTTPException(status_code=404, detail="Property not found")
@@ -399,8 +383,16 @@ async def delete_property(
             detail="Not authorized to delete this property",
         )
 
+    image_urls = [image.cloudinary_url for image in db_property.images]
     await db.delete(db_property)
     await db.commit()
+
+    for image_url in image_urls:
+        try:
+            if not await run_in_threadpool(cloudinary_utils.delete_image, image_url):
+                logger.warning("Cloudinary cleanup was not confirmed for deleted property %s", property_id)
+        except Exception as exc:
+            logger.warning("Cloudinary cleanup failed for deleted property %s: %s", property_id, exc)
 
 @app.post("/properties/{property_id}/images", response_model=schemas.PropertyImageRead, status_code=status.HTTP_201_CREATED)
 async def upload_property_image(
@@ -412,7 +404,11 @@ async def upload_property_image(
 ):
     """Uploads an image to Cloudinary and saves the URL. Allowed for admin or owning agent."""
     # Check if property exists
-    result = await db.execute(select(models.Property).where(models.Property.id == property_id))
+    result = await db.execute(
+        select(models.Property)
+        .where(models.Property.id == property_id)
+        .with_for_update()
+    )
     db_property = result.scalar_one_or_none()
     if not db_property:
         raise HTTPException(status_code=404, detail="Property not found")
@@ -428,15 +424,17 @@ async def upload_property_image(
         
     try:
         image_url = await cloudinary_utils.upload_image(file)
-    except Exception as e:
-        logger.error("Cloudinary image upload failed for property %s: %s", property_id, e)
-        raise HTTPException(status_code=500, detail="Image upload failed")
+    except cloudinary_utils.ImageUploadError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except Exception as exc:
+        logger.error("Cloudinary image upload failed for property %s: %s", property_id, exc)
+        raise HTTPException(status_code=503, detail="Image upload service is unavailable")
         
     existing_result = await db.execute(
         select(models.PropertyImage).where(models.PropertyImage.property_id == property_id)
     )
     existing_images = existing_result.scalars().all()
-    make_main = is_main or not existing_images
+    make_main = is_main or not any(image.is_main for image in existing_images)
     if make_main:
         for existing_image in existing_images:
             existing_image.is_main = False
@@ -447,8 +445,18 @@ async def upload_property_image(
         is_main=make_main
     )
     db.add(new_image)
-    await db.commit()
-    await db.refresh(new_image)
+    try:
+        await db.commit()
+        await db.refresh(new_image)
+    except Exception as exc:
+        await db.rollback()
+        try:
+            if not await run_in_threadpool(cloudinary_utils.delete_image, image_url):
+                logger.warning("Cloudinary cleanup was not confirmed after failed image save for property %s", property_id)
+        except Exception as cleanup_exc:
+            logger.warning("Cloudinary cleanup failed after image save error for property %s: %s", property_id, cleanup_exc)
+        logger.error("Property image metadata could not be saved for property %s: %s", property_id, exc)
+        raise HTTPException(status_code=500, detail="Image could not be saved. Please retry.")
     return new_image
 
 @app.put(
@@ -463,7 +471,7 @@ async def set_main_property_image(
 ):
     """Set one image as the main image for a property owned by the caller or managed by an admin."""
     property_result = await db.execute(
-        select(models.Property).where(models.Property.id == property_id)
+        select(models.Property).where(models.Property.id == property_id).with_for_update()
     )
     db_property = property_result.scalar_one_or_none()
     if not db_property:
@@ -508,7 +516,7 @@ async def delete_property_image(
 ):
     """Delete a property image; only the owning agent or an admin may manage it."""
     property_result = await db.execute(
-        select(models.Property).where(models.Property.id == property_id)
+        select(models.Property).where(models.Property.id == property_id).with_for_update()
     )
     db_property = property_result.scalar_one_or_none()
     if not db_property:
@@ -530,27 +538,25 @@ async def delete_property_image(
     if not image:
         raise HTTPException(status_code=404, detail="Property image not found")
 
-    was_main = image.is_main
     cloudinary_url = image.cloudinary_url
     await db.delete(image)
     await db.flush()
 
-    if was_main:
-        remaining_result = await db.execute(
-            select(models.PropertyImage)
-            .where(models.PropertyImage.property_id == property_id)
-            .order_by(models.PropertyImage.id.asc())
-        )
-        remaining_images = remaining_result.scalars().all()
-        if remaining_images:
-            remaining_images[0].is_main = True
+    remaining_result = await db.execute(
+        select(models.PropertyImage)
+        .where(models.PropertyImage.property_id == property_id)
+        .order_by(models.PropertyImage.id.asc())
+    )
+    remaining_images = remaining_result.scalars().all()
+    if remaining_images and not any(item.is_main for item in remaining_images):
+        remaining_images[0].is_main = True
 
     await db.commit()
 
     # The database remains authoritative if Cloudinary is temporarily unavailable.
     # Log a cleanup failure so the orphaned asset can be reconciled operationally.
     try:
-        if not cloudinary_utils.delete_image(cloudinary_url):
+        if not await run_in_threadpool(cloudinary_utils.delete_image, cloudinary_url):
             logger.warning("Cloudinary asset cleanup was not confirmed for property image %s", image_id)
     except Exception as exc:
         logger.warning("Cloudinary asset cleanup failed for property image %s: %s", image_id, exc)

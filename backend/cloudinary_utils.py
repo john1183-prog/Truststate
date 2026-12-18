@@ -2,40 +2,76 @@ import os
 import cloudinary
 import cloudinary.uploader
 from fastapi import UploadFile
+from starlette.concurrency import run_in_threadpool
 
-# Configure Cloudinary
-# Ensure these environment variables are set in production
+
+MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
+ALLOWED_IMAGE_TYPES = {
+    "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
+    "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
+    "image/webp": lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP",
+    "image/gif": lambda data: data.startswith((b"GIF87a", b"GIF89a")),
+}
+
+
+class ImageUploadError(Exception):
+    def __init__(self, status_code: int, message: str):
+        self.status_code = status_code
+        self.message = message
+        super().__init__(message)
+
+
+# Never silently fall back to Cloudinary's demo account.
 cloudinary.config(
-  cloud_name = os.getenv('CLOUDINARY_CLOUD_NAME', 'demo'),
-  api_key = os.getenv('CLOUDINARY_API_KEY', '12345'),
-  api_secret = os.getenv('CLOUDINARY_API_SECRET', '12345')
+    cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
+    api_key=os.getenv("CLOUDINARY_API_KEY"),
+    api_secret=os.getenv("CLOUDINARY_API_SECRET"),
+    secure=True,
 )
 
+
 async def upload_image(file: UploadFile) -> str:
-    """
-    Uploads an image to Cloudinary and returns the secure URL.
-    """
-    # Cloudinary's upload is synchronous; in a high-traffic app we might use a threadpool.
-    # For the MVP, we will read the file and upload directly.
-    contents = await file.read()
-    response = cloudinary.uploader.upload(contents, folder="trust_estate")
-    return response.get("secure_url")
+    """Validate and upload a bounded raster image to the configured Cloudinary account."""
+    if not all(os.getenv(key) for key in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")):
+        raise ImageUploadError(503, "Image uploads are not configured.")
+
+    content_type = (file.content_type or "").lower().split(";", 1)[0].strip()
+    validator = ALLOWED_IMAGE_TYPES.get(content_type)
+    if validator is None:
+        raise ImageUploadError(415, "Unsupported image type. Use JPEG, PNG, WebP, or GIF.")
+
+    contents = await file.read(MAX_IMAGE_SIZE_BYTES + 1)
+    if not contents:
+        raise ImageUploadError(400, "The uploaded image is empty.")
+    if len(contents) > MAX_IMAGE_SIZE_BYTES:
+        raise ImageUploadError(413, "Image exceeds the 10 MB upload limit.")
+    if not validator(contents):
+        raise ImageUploadError(415, "The uploaded file does not match its declared image type.")
+
+    response = await run_in_threadpool(cloudinary.uploader.upload, contents, folder="trust_estate")
+    secure_url = response.get("secure_url")
+    if not secure_url:
+        raise RuntimeError("Cloudinary did not return a secure image URL")
+    return secure_url
+
 
 def delete_image(image_url: str) -> bool:
     """
     Delete an uploaded Trust Estate image from Cloudinary.
 
-    Returns False when credentials or a supported Cloudinary URL are unavailable.
-    Callers should keep database deletion authoritative and log failed cleanup.
+    Returns False when credentials or a supported URL from this Cloudinary
+    account are unavailable. Database deletion remains authoritative.
     """
     from urllib.parse import urlparse
     import re
 
-    if not all(os.getenv(key) for key in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")):
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    if not cloud_name or not all(os.getenv(key) for key in ("CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")):
         return False
 
     parsed = urlparse(image_url)
-    if parsed.netloc.lower() != f"res.cloudinary.com" or "/image/upload/" not in parsed.path:
+    expected_prefix = f"/{cloud_name}/image/upload/"
+    if parsed.netloc.lower() != "res.cloudinary.com" or not parsed.path.startswith(expected_prefix):
         return False
 
     public_path = parsed.path.split("/image/upload/", 1)[1]

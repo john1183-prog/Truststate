@@ -240,7 +240,7 @@ export const LegalServicesPage: React.FC = () => {
                       </p>
                     ) : (
                       <p className="text-xs text-gray-400 italic">
-                        Nigerian property law counsel specializing in real estate transactions and title perfection.
+                        No biography has been provided.
                       </p>
                     )}
 

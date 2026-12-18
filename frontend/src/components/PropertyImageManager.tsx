@@ -69,7 +69,7 @@ export const PropertyImageManager: React.FC<PropertyImageManagerProps> = ({
     try {
       await api.delete(`/properties/${propertyId}/images/${image.id}`);
       let remaining = images.filter(item => item.id !== image.id);
-      if (image.is_main && remaining.length) {
+      if (remaining.length && (image.is_main || !remaining.some(item => item.is_main))) {
         remaining = remaining.map((item, index) => ({ ...item, is_main: index === 0 }));
       }
       onImagesChange(remaining);
@@ -100,7 +100,7 @@ export const PropertyImageManager: React.FC<PropertyImageManagerProps> = ({
               Add photos
               <input
                 type="file"
-                accept="image/*"
+                accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif"
                 multiple
                 disabled={busy}
                 onChange={uploadImages}

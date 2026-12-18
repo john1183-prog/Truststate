@@ -41,7 +41,7 @@ export const AgentDashboard: React.FC = () => {
   });
 
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [submitStatus, setSubmitStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'loading' | 'success' | 'partial' | 'error'>('idle');
 
   const fetchMyListings = async () => {
     try {
@@ -132,17 +132,22 @@ export const AgentDashboard: React.FC = () => {
     try {
       const propResponse = await api.post<PropertyRead>('/properties/', formData);
       const newProperty = propResponse.data;
+      let imageUploadFailed = false;
 
       if (imageFile) {
         const imageFormData = new FormData();
         imageFormData.append('file', imageFile);
-
-        await api.post(`/properties/${newProperty.id}/images?is_main=true`, imageFormData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
+        try {
+          await api.post(`/properties/${newProperty.id}/images?is_main=true`, imageFormData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        } catch (imageError) {
+          console.error('Property was created, but its initial image upload failed:', imageError);
+          imageUploadFailed = true;
+        }
       }
 
-      setSubmitStatus('success');
+      setSubmitStatus(imageUploadFailed ? 'partial' : 'success');
       setFormData({
         title: '',
         description: '',
@@ -158,8 +163,7 @@ export const AgentDashboard: React.FC = () => {
       setTimeout(() => {
         setSubmitStatus('idle');
         setActiveTab('listings');
-      }, 2000);
-
+      }, imageUploadFailed ? 3500 : 2000);
     } catch (err) {
       console.error(err);
       setSubmitStatus('error');
@@ -224,6 +228,12 @@ export const AgentDashboard: React.FC = () => {
           <div className="max-w-3xl mx-auto bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-gray-100">
             <h1 className="text-2xl font-black text-[#0A0A0A] mb-6">Upload New Property</h1>
 
+            {submitStatus === 'partial' && (
+              <div role="status" className="mb-6 bg-amber-50 text-amber-800 p-4 rounded-xl flex items-center gap-2 text-sm font-medium">
+                <AlertCircle size={20} />
+                Property submitted and pending admin approval, but its photo could not be uploaded. You can add it from My Listings.
+              </div>
+            )}
             {submitStatus === 'success' && (
               <div className="mb-6 bg-emerald-50 text-emerald-700 p-4 rounded-xl flex items-center gap-2 text-sm font-medium">
                 <CheckCircle size={20} />
@@ -286,7 +296,7 @@ export const AgentDashboard: React.FC = () => {
 
                 <div className="md:col-span-2">
                   <label className={labelClass}>Property Image (Main)</label>
-                  <input required type="file" accept="image/*" onChange={handleFileChange} className="w-full px-4 py-2.5 border border-gray-200 rounded-xl file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#FBF5E6] file:text-[#b8963e] hover:file:bg-[#C9A84C]/20" />
+                  <input required type="file" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="w-full px-4 py-2.5 border border-gray-200 rounded-xl file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#FBF5E6] file:text-[#b8963e] hover:file:bg-[#C9A84C]/20" />
                 </div>
               </div>
 

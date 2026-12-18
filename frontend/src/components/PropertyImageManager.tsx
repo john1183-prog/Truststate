@@ -68,7 +68,7 @@ export const PropertyImageManager: React.FC<PropertyImageManagerProps> = ({
     setError(null);
     try {
       await api.delete(`/properties/${propertyId}/images/${image.id}`);
-      const remaining = images.filter(item => item.id !== image.id);
+      let remaining = images.filter(item => item.id !== image.id);
       if (image.is_main && remaining.length) {
         remaining = remaining.map((item, index) => ({ ...item, is_main: index === 0 }));
       }

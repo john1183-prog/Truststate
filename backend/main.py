@@ -104,6 +104,7 @@ async def lifespan(app: FastAPI):
                     text("DELETE FROM auth_sessions WHERE user_id = :user_id"),
                     {"user_id": demo_user.id},
                 )
+                changed = True
                 # Listings attributed to a fabricated agent must not remain
                 # publicly approved or marked verified after retiring that identity.
                 if demo_user.role == models.RoleEnum.agent:

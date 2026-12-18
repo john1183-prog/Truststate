@@ -40,7 +40,7 @@ def delete_image(image_url: str) -> bool:
 
     public_path = parsed.path.split("/image/upload/", 1)[1]
     segments = public_path.split("/")
-    if segments and re.fullmatch(r"v\\d+", segments[0]):
+    if segments and re.fullmatch(r"v[0-9]+", segments[0]):
         segments = segments[1:]
     public_id = "/".join(segments)
     if not public_id:

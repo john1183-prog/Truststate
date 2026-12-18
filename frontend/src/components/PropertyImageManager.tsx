@@ -25,8 +25,8 @@ export const PropertyImageManager: React.FC<PropertyImageManagerProps> = ({
 
     setBusy(true);
     setError(null);
+    let nextImages = [...images];
     try {
-      let nextImages = [...images];
       for (const file of files) {
         const body = new FormData();
         body.append('file', file);
@@ -42,7 +42,8 @@ export const PropertyImageManager: React.FC<PropertyImageManagerProps> = ({
       }
       onImagesChange(nextImages);
     } catch {
-      setError('Some images could not be uploaded. Please try again.');
+      onImagesChange(nextImages);
+      setError('Some images could not be uploaded. Any successful uploads have been kept.');
     } finally {
       setBusy(false);
     }
@@ -69,7 +70,7 @@ export const PropertyImageManager: React.FC<PropertyImageManagerProps> = ({
       await api.delete(`/properties/${propertyId}/images/${image.id}`);
       const remaining = images.filter(item => item.id !== image.id);
       if (image.is_main && remaining.length) {
-        remaining.forEach((item, index) => { item.is_main = index === 0; });
+        remaining = remaining.map((item, index) => ({ ...item, is_main: index === 0 }));
       }
       onImagesChange(remaining);
     } catch {

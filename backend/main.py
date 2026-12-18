@@ -44,6 +44,8 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;"))
         await conn.execute(text("UPDATE users SET token_version = 1 WHERE token_version IS NULL;"))
 
+        # asyncpg prepares each statement separately; do not batch multiple DDL
+        # commands into one text() execution.
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS auth_sessions (
                 id SERIAL PRIMARY KEY,
@@ -53,16 +55,17 @@ async def lifespan(app: FastAPI):
                 consumed BOOLEAN NOT NULL DEFAULT FALSE,
                 consumed_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-            CREATE INDEX IF NOT EXISTS ix_auth_sessions_user_id ON auth_sessions (user_id);
-            CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires_at ON auth_sessions (expires_at);
-
+            )
+        """))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_auth_sessions_user_id ON auth_sessions (user_id)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires_at ON auth_sessions (expires_at)"))
+        await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS auth_rate_limits (
                 id SERIAL PRIMARY KEY,
                 key VARCHAR(255) NOT NULL UNIQUE,
                 attempts INTEGER NOT NULL DEFAULT 1,
                 window_start TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
+            )
         """))
 
         # Create remaining tables after users and compatibility patches exist.

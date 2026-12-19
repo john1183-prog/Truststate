@@ -13,7 +13,7 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await expect(page.getByText('No available saved properties')).toBeVisible();
   await page.getByRole('link', { name: 'Browse Properties', exact: true }).click();
   await expect(page.getByRole('link', { name: 'CI Public Listing' }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Save CI Public Listing to saved properties' }).click();
+  await page.getByRole('button', { name: 'Save CI Public Listing to saved properties' }).first().click();
   await page.getByRole('link', { name: 'Saved', exact: true }).click();
   await expect(page.getByText('CI Public Listing')).toBeVisible();
   await page.getByRole('button', { name: 'Remove CI Public Listing from saved properties' }).click();
@@ -34,12 +34,12 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await page.locator('#name').fill('CI Test Agent');
   await page.locator('#phone').fill('08012345678');
   await page.locator('#email').fill(agentEmail);
-  await page.locator('#password').fill('StrongPass123!');
+  await page.locator('#password').fill(process.env.E2E_ACCOUNT_PASSWORD!);
   await page.getByRole('button', { name: 'Create Account' }).click();
   await expect(page.getByText('Application received')).toBeVisible();
   await page.getByRole('button', { name: 'Continue to Sign In' }).click();
   await page.locator('#login-email').fill(agentEmail);
-  await page.locator('#login-password').fill('StrongPass123!');
+  await page.locator('#login-password').fill(process.env.E2E_ACCOUNT_PASSWORD!);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/agent$/);
   await expect(page.getByText('My Listings')).toBeVisible();
@@ -66,7 +66,7 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await page.locator('#name').fill('CI Test Lawyer');
   await page.locator('#phone').fill('08012345679');
   await page.locator('#email').fill(lawyerEmail);
-  await page.locator('#password').fill('StrongPass123!');
+  await page.locator('#password').fill(process.env.E2E_ACCOUNT_PASSWORD!);
   await page.locator('#bar-number').fill(`NBA-${suffix}`);
   await page.locator('#specializations').fill('Property law, Conveyancing');
   await page.locator('#experience').fill('8');
@@ -75,7 +75,7 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await expect(page.getByText('Application received')).toBeVisible();
   await page.getByRole('button', { name: 'Continue to Sign In' }).click();
   await page.locator('#login-email').fill(lawyerEmail);
-  await page.locator('#login-password').fill('StrongPass123!');
+  await page.locator('#login-password').fill(process.env.E2E_ACCOUNT_PASSWORD!);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/lawyer$/);
   await expect(page.getByText('Professional verification pending')).toBeVisible();
@@ -109,7 +109,7 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign Out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.locator('#login-email').fill(lawyerEmail);
-  await page.locator('#login-password').fill('StrongPass123!');
+  await page.locator('#login-password').fill(process.env.E2E_ACCOUNT_PASSWORD!);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/lawyer$/);
   await expect(page.getByText('Assigned legal requests')).toBeVisible();

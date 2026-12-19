@@ -49,6 +49,7 @@ class User(Base):
     specializations = Column(String, nullable=True)  # Comma-separated tags
     bio = Column(String, nullable=True)
     years_of_experience = Column(Integer, nullable=True)
+    bar_enrollment_number = Column(String(80), nullable=True)
 
     # Authentication fields
     password_hash = Column(String, nullable=True)

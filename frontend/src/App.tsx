@@ -9,8 +9,12 @@ import { PropertyDetailPage } from './pages/PropertyDetailPage';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { LegalServicesPage } from './pages/LegalServicesPage';
 import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { LawyerDashboard } from './pages/LawyerDashboard';
+import { SavedPropertiesPage } from './pages/SavedPropertiesPage';
+import { SavedPropertiesProvider } from './hooks/useSavedProperties';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
-import { LogIn, LogOut, LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { LogIn, LogOut, LayoutDashboard, ShieldCheck, Heart } from 'lucide-react';
 
 const AppNavbar: React.FC = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -35,6 +39,9 @@ const AppNavbar: React.FC = () => {
           >
             Browse
           </Link>
+          <Link to="/saved" className="inline-flex items-center gap-1.5 text-sm font-medium text-white/70 hover:text-[#C9A84C] transition-colors">
+            <Heart size={15} /> Saved
+          </Link>
           <Link
             to="/legal"
             className="text-sm font-medium text-white/70 hover:text-[#C9A84C] transition-colors"
@@ -51,6 +58,12 @@ const AppNavbar: React.FC = () => {
                 >
                   <LayoutDashboard size={15} />
                   <span>Agent Dashboard</span>
+                </Link>
+              )}
+
+              {user.role === RoleEnum.lawyer && (
+                <Link to="/lawyer" className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold bg-[#C9A84C] hover:bg-[#b8963e] text-black px-3 sm:px-4 py-2 rounded-lg transition-colors">
+                  <LayoutDashboard size={15} /><span>Legal Workspace</span>
                 </Link>
               )}
 
@@ -91,6 +104,9 @@ const AppNavbar: React.FC = () => {
                 List Property
               </Link>
               {!isLoading && (
+                <Link to="/register" className="text-xs sm:text-sm font-bold text-[#C9A84C] hover:text-white px-2 py-2">Join</Link>
+              )}
+              {!isLoading && (
                 <Link
                   to="/login"
                   className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white/80 hover:text-[#C9A84C] border border-white/15 hover:border-[#C9A84C]/50 px-3 py-1.5 rounded-lg transition-colors"
@@ -110,6 +126,7 @@ const AppNavbar: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <AuthProvider>
+      <SavedPropertiesProvider>
       <BrowserRouter>
         <div className="min-h-screen flex flex-col">
           {/* ── Navbar — black + gold ───────────────────────────────────── */}
@@ -119,16 +136,23 @@ export const App: React.FC = () => {
             <Routes>
               {/* Public Routes */}
               <Route path="/" element={<HomePage />} />
+              <Route path="/saved" element={<SavedPropertiesPage />} />
               <Route path="/legal" element={<LegalServicesPage />} />
               <Route path="/property/:id" element={<PropertyDetailPage />} />
 
               {/* Auth & Error Routes */}
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
               {/* Agent Protected Routes */}
               <Route element={<ProtectedRoute allowedRoles={[RoleEnum.agent]} />}>
                 <Route path="/agent" element={<AgentDashboard />} />
+              </Route>
+
+              {/* Lawyer Protected Routes */}
+              <Route element={<ProtectedRoute allowedRoles={[RoleEnum.lawyer]} />}>
+                <Route path="/lawyer" element={<LawyerDashboard />} />
               </Route>
 
               {/* Admin Protected Routes */}
@@ -149,6 +173,7 @@ export const App: React.FC = () => {
           </footer>
         </div>
       </BrowserRouter>
+      </SavedPropertiesProvider>
     </AuthProvider>
   );
 };

@@ -2,8 +2,10 @@ import React, { useState, useEffect, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { PropertyCreate, PropertyRead, PropertyTypeEnum, NotificationRead } from '../types';
-import { Upload, Home, List, AlertCircle, CheckCircle, Bell, Check, ExternalLink } from 'lucide-react';
+import { Upload, Home, List, AlertCircle, CheckCircle, Bell, Check, ExternalLink, CalendarDays } from 'lucide-react';
 import { useNotificationPolling } from '../hooks/useNotificationPolling';
+import { PropertyImageManager } from '../components/PropertyImageManager';
+import { AgentInspectionsPanel } from '../components/AgentInspectionsPanel';
 
 const STATUS_STYLES: Record<string, string> = {
   approved: 'bg-emerald-100 text-emerald-800',
@@ -14,7 +16,7 @@ const STATUS_STYLES: Record<string, string> = {
 
 export const AgentDashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'upload' | 'listings' | 'notifications'>('listings');
+  const [activeTab, setActiveTab] = useState<'upload' | 'listings' | 'inspections' | 'notifications'>('listings');
   const [myListings, setMyListings] = useState<PropertyRead[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export const AgentDashboard: React.FC = () => {
   });
 
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [submitStatus, setSubmitStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'loading' | 'success' | 'partial' | 'error'>('idle');
 
   const fetchMyListings = async () => {
     try {
@@ -131,17 +133,22 @@ export const AgentDashboard: React.FC = () => {
     try {
       const propResponse = await api.post<PropertyRead>('/properties/', formData);
       const newProperty = propResponse.data;
+      let imageUploadFailed = false;
 
       if (imageFile) {
         const imageFormData = new FormData();
         imageFormData.append('file', imageFile);
-
-        await api.post(`/properties/${newProperty.id}/images?is_main=true`, imageFormData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
+        try {
+          await api.post(`/properties/${newProperty.id}/images?is_main=true`, imageFormData, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+          });
+        } catch (imageError) {
+          console.error('Property was created, but its initial image upload failed:', imageError);
+          imageUploadFailed = true;
+        }
       }
 
-      setSubmitStatus('success');
+      setSubmitStatus(imageUploadFailed ? 'partial' : 'success');
       setFormData({
         title: '',
         description: '',
@@ -157,8 +164,7 @@ export const AgentDashboard: React.FC = () => {
       setTimeout(() => {
         setSubmitStatus('idle');
         setActiveTab('listings');
-      }, 2000);
-
+      }, imageUploadFailed ? 3500 : 2000);
     } catch (err) {
       console.error(err);
       setSubmitStatus('error');
@@ -183,6 +189,13 @@ export const AgentDashboard: React.FC = () => {
           >
             <List size={18} />
             My Listings
+          </button>
+          <button
+            onClick={() => setActiveTab('inspections')}
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm transition-colors shrink-0 ${activeTab === 'inspections' ? 'bg-[#C9A84C] text-black' : 'text-white/60 hover:bg-white/5'}`}
+          >
+            <CalendarDays size={18} />
+            Viewing Requests
           </button>
           <button
             onClick={() => setActiveTab('upload')}
@@ -223,6 +236,12 @@ export const AgentDashboard: React.FC = () => {
           <div className="max-w-3xl mx-auto bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-gray-100">
             <h1 className="text-2xl font-black text-[#0A0A0A] mb-6">Upload New Property</h1>
 
+            {submitStatus === 'partial' && (
+              <div role="status" className="mb-6 bg-amber-50 text-amber-800 p-4 rounded-xl flex items-center gap-2 text-sm font-medium">
+                <AlertCircle size={20} />
+                Property submitted and pending admin approval, but its photo could not be uploaded. You can add it from My Listings.
+              </div>
+            )}
             {submitStatus === 'success' && (
               <div className="mb-6 bg-emerald-50 text-emerald-700 p-4 rounded-xl flex items-center gap-2 text-sm font-medium">
                 <CheckCircle size={20} />
@@ -284,8 +303,9 @@ export const AgentDashboard: React.FC = () => {
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className={labelClass}>Property Image (Main)</label>
-                  <input required type="file" accept="image/*" onChange={handleFileChange} className="w-full px-4 py-2.5 border border-gray-200 rounded-xl file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#FBF5E6] file:text-[#b8963e] hover:file:bg-[#C9A84C]/20" />
+                  <label className={labelClass}>Property Image (Optional)</label>
+                  <input aria-label="Optional main property image" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="w-full px-4 py-2.5 border border-gray-200 rounded-xl file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#FBF5E6] file:text-[#b8963e] hover:file:bg-[#C9A84C]/20" />
+                  <p className="text-xs text-gray-400 mt-1">You can publish a pending listing without a photo and add images later in My Listings.</p>
                 </div>
               </div>
 
@@ -348,6 +368,13 @@ export const AgentDashboard: React.FC = () => {
                         <td className="px-6 py-4">
                           <p className="font-bold text-[#0A0A0A]">{property.title}</p>
                           <p className="text-sm text-gray-400">{property.neighborhood}</p>
+                          <PropertyImageManager
+                            propertyId={property.id}
+                            images={property.images ?? []}
+                            onImagesChange={(images) => setMyListings(current =>
+                              current.map(item => item.id === property.id ? { ...item, images } : item)
+                            )}
+                          />
                         </td>
                         <td className="px-6 py-4">
                           <span className="capitalize text-sm text-gray-600">{property.property_type.replace('_', ' ')}</span>
@@ -368,6 +395,8 @@ export const AgentDashboard: React.FC = () => {
             )}
           </div>
         )}
+
+        {activeTab === 'inspections' && <AgentInspectionsPanel />}
 
         {activeTab === 'notifications' && (
           <div className="max-w-4xl mx-auto">

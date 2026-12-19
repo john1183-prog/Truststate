@@ -74,6 +74,9 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
 
         {/* Save button */}
         <button
+          type="button"
+          aria-label={`${saved ? 'Remove' : 'Save'} ${property.title} ${saved ? 'from' : 'to'} saved properties`}
+          aria-pressed={saved}
           onClick={(e) => { e.preventDefault(); toggleSave(property.id); }}
           className={`absolute top-3 right-3 p-2 rounded-full backdrop-blur-sm transition-all ${
             saved ? 'bg-[#C9A84C] text-black' : 'bg-black/40 text-white hover:bg-[#C9A84C] hover:text-black'

@@ -4,9 +4,10 @@ import api from '../api';
 import {
   PropertyRead, PropertyStatusEnum, UserRead, RoleEnum,
   InspectionRequestRead, InspectionStatusEnum,
-  LegalRequestRead, LegalRequestStatusEnum, NotificationRead,
+  LegalRequestRead, LegalRequestStatusEnum, NotificationRead, LawyerSummary,
 } from '../types';
 import { PropertyFormModal } from '../components/PropertyFormModal';
+import { LawyersPanel } from '../components/LawyersPanel';
 import {
   ClipboardList, Users, CheckCircle, XCircle, ShieldCheck,
   Trash2, Home, AlertCircle, Ban, RotateCcw, CalendarCheck, Phone, Pencil, Scale,
@@ -45,7 +46,7 @@ const FILTER_TABS: { label: string; value: ListingFilter }[] = [
   { label: 'Taken', value: PropertyStatusEnum.taken },
 ];
 
-type AdminTab = 'listings' | 'agents' | 'enquiries' | 'legal_requests';
+type AdminTab = 'listings' | 'agents' | 'lawyers' | 'enquiries' | 'legal_requests';
 
 export const AdminDashboard: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -53,7 +54,7 @@ export const AdminDashboard: React.FC = () => {
 
   const tabParam = searchParams.get('tab') as AdminTab | null;
   const initialTab: AdminTab =
-    tabParam && ['listings', 'agents', 'enquiries', 'legal_requests'].includes(tabParam)
+    tabParam && ['listings', 'agents', 'lawyers', 'enquiries', 'legal_requests'].includes(tabParam)
       ? tabParam
       : 'listings';
 
@@ -71,7 +72,7 @@ export const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     const t = searchParams.get('tab') as AdminTab | null;
-    if (t && ['listings', 'agents', 'enquiries', 'legal_requests'].includes(t)) {
+    if (t && ['listings', 'agents', 'lawyers', 'enquiries', 'legal_requests'].includes(t)) {
       setActiveTab(t);
     }
   }, [searchParams]);
@@ -139,7 +140,7 @@ export const AdminDashboard: React.FC = () => {
       if (notification.link.startsWith('/admin')) {
         const parsed = new URL(notification.link, window.location.origin);
         const targetTab = parsed.searchParams.get('tab') as AdminTab | null;
-        if (targetTab && ['listings', 'agents', 'enquiries', 'legal_requests'].includes(targetTab)) {
+        if (targetTab && ['listings', 'agents', 'lawyers', 'enquiries', 'legal_requests'].includes(targetTab)) {
           setActiveTab(targetTab);
           setSearchParams({ tab: targetTab });
         } else {
@@ -179,6 +180,15 @@ export const AdminDashboard: React.FC = () => {
           >
             <Users size={18} />
             Agents
+          </button>
+          <button
+            onClick={() => handleTabChange('lawyers')}
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm transition-colors shrink-0 ${
+              activeTab === 'lawyers' ? 'bg-[#C9A84C] text-black' : 'text-white/60 hover:bg-white/5'
+            }`}
+          >
+            <Scale size={18} />
+            Lawyers
           </button>
           <button
             onClick={() => handleTabChange('enquiries')}
@@ -231,6 +241,7 @@ export const AdminDashboard: React.FC = () => {
         <main className="flex-1 p-5 md:p-8 overflow-x-hidden">
           {activeTab === 'listings' && <ListingsPanel />}
           {activeTab === 'agents' && <AgentsPanel />}
+          {activeTab === 'lawyers' && <LawyersPanel />}
           {activeTab === 'enquiries' && <EnquiriesPanel />}
           {activeTab === 'legal_requests' && <LegalRequestsPanel />}
         </main>
@@ -830,6 +841,7 @@ const LEGAL_FILTER_TABS: { label: string; value: LegalFilter }[] = [
 
 const LegalRequestsPanel: React.FC = () => {
   const [requests, setRequests] = useState<LegalRequestRead[]>([]);
+  const [lawyers, setLawyers] = useState<LawyerSummary[]>([]);
   const [filter, setFilter] = useState<LegalFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -852,6 +864,24 @@ const LegalRequestsPanel: React.FC = () => {
   useEffect(() => {
     fetchRequests();
   }, [fetchRequests]);
+
+  useEffect(() => {
+    api.get<LawyerSummary[]>('/lawyers/').then((response) => setLawyers(response.data)).catch(() => {
+      setError('Verified lawyer directory is unavailable.');
+    });
+  }, []);
+
+  const assignLawyer = async (id: number, lawyerId: number | null) => {
+    setActioningId(id);
+    try {
+      await api.patch(`/admin/legal-requests/${id}`, { lawyer_id: lawyerId });
+      await fetchRequests();
+    } catch {
+      setError('Lawyer assignment failed. Only active, verified lawyers can receive leads.');
+    } finally {
+      setActioningId(null);
+    }
+  };
 
   const updateStatus = async (id: number, newStatus: LegalRequestStatusEnum) => {
     setActioningId(id);
@@ -935,6 +965,14 @@ const LegalRequestsPanel: React.FC = () => {
                       {r.lawyer ? r.lawyer.name : 'General Legal Pool'}
                     </span>
                   </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <label htmlFor={`legal-assignee-${r.id}`} className="text-xs font-semibold text-gray-500">Assign counsel</label>
+                    <select id={`legal-assignee-${r.id}`} aria-label={`Assign counsel for request ${r.id}`} disabled={busy} value={r.lawyer_id ?? ''} onChange={(event) => assignLawyer(r.id, event.target.value ? Number(event.target.value) : null)} className="text-xs border border-gray-200 rounded-lg px-2.5 py-2 bg-white disabled:opacity-50">
+                      <option value="">General Legal Pool</option>
+                      {r.lawyer && !lawyers.some((lawyer) => lawyer.id === r.lawyer_id) && <option value={r.lawyer_id}>{r.lawyer.name} (not eligible)</option>}
+                      {lawyers.map((lawyer) => <option key={lawyer.id} value={lawyer.id}>{lawyer.name}</option>)}
+                    </select>
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-gray-500">
                     <span className="flex items-center gap-1">

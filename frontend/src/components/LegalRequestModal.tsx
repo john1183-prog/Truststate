@@ -60,7 +60,7 @@ export const LegalRequestModal: React.FC<LegalRequestModalProps> = ({
             </div>
             <div>
               <h2 className="font-black text-[#0A0A0A] text-base sm:text-lg">
-                {lawyer ? 'Book Legal Consultation' : 'Request Legal Services'}
+                {lawyer ? 'Request Legal Consultation' : 'Request Legal Services'}
               </h2>
               <p className="text-xs text-gray-500">
                 {lawyer

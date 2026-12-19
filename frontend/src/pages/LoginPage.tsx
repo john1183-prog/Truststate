@@ -226,6 +226,8 @@ export const LoginPage: React.FC = () => {
           </div>
         </form>
 
+        <div className="mt-3 text-right"><Link to="/forgot-password" className="text-sm font-semibold text-[#0A0A0A] hover:text-[#b8963e]">Forgot password?</Link></div>
+
         <p className="text-center text-sm text-gray-500 mt-5">New to Trust Estate? <Link to="/register" className="font-bold text-[#0A0A0A] hover:text-[#b8963e]">Create a professional account</Link></p>
 
         <div className="mt-6 pt-5 border-t border-gray-100 flex justify-center">

@@ -102,6 +102,7 @@ jobs:
       VITE_API_URL: http://127.0.0.1:8000
       E2E_ADMIN_EMAIL: ci-admin@example.com
       E2E_ADMIN_PASSWORD: ci-only-e2e-password-2026!
+      E2E_ACCOUNT_PASSWORD: E2EAccountPass2026!
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

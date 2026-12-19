@@ -2,17 +2,37 @@
 import asyncio
 import uuid
 import sys
+import os
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import database
 import models
+import security
+from sqlalchemy import select
 
 
 async def seed() -> None:
     suffix = uuid.uuid4().hex[:10]
+    admin_email = os.getenv("E2E_ADMIN_EMAIL", "").strip().lower()
+    admin_password = os.getenv("E2E_ADMIN_PASSWORD", "")
+    if not admin_email or len(admin_password) < 12:
+        raise RuntimeError("E2E_ADMIN_EMAIL and a 12+ character E2E_ADMIN_PASSWORD are required")
+
     async with database.AsyncSessionLocal() as db:
+        existing_admin = await db.execute(select(models.User).where(models.User.email == admin_email))
+        if existing_admin.scalar_one_or_none() is None:
+            db.add(models.User(
+                role=models.RoleEnum.admin,
+                name="CI Test Administrator",
+                email=admin_email,
+                phone="08000000099",
+                password_hash=security.hash_password(admin_password),
+                is_active=True,
+                is_verified=True,
+                token_version=1,
+            ))
         agent = models.User(
             role=models.RoleEnum.agent,
             name="CI Public Agent",

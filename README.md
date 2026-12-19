@@ -58,8 +58,10 @@ Frontend checks:
 ```bash
 cd frontend
 npm audit --audit-level=moderate
+npm run lint
 npm run build
 npm ci --prefix e2e
+npm audit --prefix e2e --audit-level=moderate
 npm --prefix e2e exec -- playwright install chromium
 npm run test:e2e
 ```

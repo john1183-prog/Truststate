@@ -4,6 +4,7 @@ import sys
 import uuid
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from starlette.datastructures import Headers, UploadFile
 from sqlalchemy import delete, select
@@ -17,7 +18,7 @@ import security
 import cloudinary_utils
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def gallery_context(monkeypatch):
     """Use the CI PostgreSQL service and the application's real lifespan/schema."""
     async with main.app.router.lifespan_context(main.app):

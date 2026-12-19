@@ -12,6 +12,8 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { LawyerDashboard } from './pages/LawyerDashboard';
 import { SavedPropertiesPage } from './pages/SavedPropertiesPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SavedPropertiesProvider } from './hooks/useSavedProperties';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
 import { LogIn, LogOut, LayoutDashboard, ShieldCheck, Heart } from 'lucide-react';

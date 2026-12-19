@@ -130,6 +130,17 @@ async def test_gallery_upload_set_main_delete_and_ownership(gallery_context, mon
         second_image = second.json()
         assert second_image["is_main"] is True
 
+        denied_main = await client.put(
+            f"/properties/{property_id}/images/{first_image['id']}/main",
+            headers=other_headers,
+        )
+        assert denied_main.status_code == 403
+        denied_delete = await client.delete(
+            f"/properties/{property_id}/images/{first_image['id']}",
+            headers=other_headers,
+        )
+        assert denied_delete.status_code == 403
+
         async with database.AsyncSessionLocal() as db:
             images = (await db.execute(
                 select(models.PropertyImage)

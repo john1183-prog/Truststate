@@ -112,11 +112,12 @@ async def test_password_reset_request_does_not_reveal_unknown_accounts(monkeypat
     monkeypatch.setattr(auth_router.email_service, "is_configured", lambda: True)
     monkeypatch.setattr(auth_router.email_service, "send_password_reset_email", fake_send)
 
-    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
-        response = await client.post(
-            "/auth/password-reset/request",
-            json={"email": f"missing-{uuid.uuid4().hex}@example.com"},
-        )
-    assert response.status_code == 202
-    assert "If an active account exists" in response.json()["message"]
-    assert sent == []
+    async with main.app.router.lifespan_context(main.app):
+        async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+            response = await client.post(
+                "/auth/password-reset/request",
+                json={"email": f"missing-{uuid.uuid4().hex}@example.com"},
+            )
+        assert response.status_code == 202
+        assert "If an active account exists" in response.json()["message"]
+        assert sent == []

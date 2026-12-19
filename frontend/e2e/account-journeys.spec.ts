@@ -15,7 +15,7 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'CI Public Listing' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Save CI Public Listing to saved properties' }).first().click();
   await page.getByRole('link', { name: 'Saved', exact: true }).click();
-  await expect(page.getByText('CI Public Listing')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'CI Public Listing' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Remove CI Public Listing from saved properties' }).click();
   await expect(page.getByText('No available saved properties')).toBeVisible();
   await page.getByRole('link', { name: 'Browse Properties', exact: true }).click();

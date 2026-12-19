@@ -1042,4 +1042,17 @@ const LegalRequestsPanel: React.FC = () => {
                     <button
                       disabled={busy}
                       onClick={() => updateStatus(r.id, LegalRequestStatusEnum.pending)}
-                      className="t
+                      className="text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      Reopen
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

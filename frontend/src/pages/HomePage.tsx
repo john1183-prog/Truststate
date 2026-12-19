@@ -206,4 +206,19 @@ export const HomePage: React.FC = () => {
         <section className="bg-[#0A0A0A] rounded-3xl p-10 md:p-14 text-center relative overflow-hidden">
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-[#C9A84C]" />
           <p className="text-[#C9A84C] text-xs font-black uppercase tracking-widest mb-3">For Agents & Landlords</p>
-          <h2 className="text-3xl font-black text-white mb-3">List your pr
+          <h2 className="text-3xl font-black text-white mb-3">List your property today.</h2>
+          <p className="text-white/50 text-sm max-w-md mx-auto mb-8">
+            Reach serious buyers and tenants. Get verified. Stand out on Nigeria's most trusted property platform.
+          </p>
+          <Link
+            to="/agent"
+            className="inline-flex items-center gap-2 bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black px-8 py-4 rounded-xl transition-colors text-sm"
+          >
+            List a Property
+          </Link>
+        </section>
+
+      </main>
+    </div>
+  );
+};

@@ -221,4 +221,11 @@ export const LegalRequestModal: React.FC<LegalRequestModalProps> = ({
 
               <p className="text-xs text-gray-400 text-center">
                 This is a direct inquiry capture form. No online payment is collected.
-    
+              </p>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

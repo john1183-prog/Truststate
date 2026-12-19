@@ -479,4 +479,21 @@ export const AgentDashboard: React.FC = () => {
                       )}
                       {n.link && (
                         <button
-        
+                          onClick={() => handleNotificationNavigate(n.link)}
+                          className="flex items-center gap-1.5 text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3.5 py-2 rounded-lg transition-colors"
+                        >
+                          <span>View</span>
+                          <ExternalLink size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};

@@ -1,5 +1,7 @@
 ﻿from datetime import datetime, timedelta, timezone
 from typing import Optional
+import logging
+import secrets
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,8 +10,10 @@ import models
 import schemas
 import database
 import security
+import email_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 
 def _extract_client_ip(request: Request) -> str:
@@ -269,6 +273,117 @@ async def change_password(
     security.clear_refresh_cookie(response)
     return {"message": "Password changed successfully. Please log in again."}
 
+
+@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+async def request_password_reset(
+    body: schemas.PasswordResetRequest,
+    request: Request,
+    db: AsyncSession = Depends(database.get_db),
+):
+    client_ip = _extract_client_ip(request)
+    email_norm = body.email.strip().lower()
+    await security.consume_rate_limit(
+        security.rate_limit_key("password-reset:ip", client_ip),
+        limit=10, window_minutes=60, db=db,
+    )
+    await security.consume_rate_limit(
+        security.rate_limit_key("password-reset:email", email_norm),
+        limit=3, window_minutes=60, db=db,
+    )
+    if not email_service.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password recovery is temporarily unavailable. Please contact support.",
+        )
+
+    result = await db.execute(
+        select(models.User).where(
+            models.User.email == email_norm,
+            models.User.is_active.is_(True),
+        )
+    )
+    user = result.scalar_one_or_none()
+    generic_message = "If an active account exists for that email, a reset link will be sent."
+    if not user or not user.password_hash:
+        return {"message": generic_message}
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = security.hash_refresh_token(raw_token)
+    await db.execute(
+        delete(models.PasswordResetToken).where(
+            models.PasswordResetToken.user_id == user.id
+        )
+    )
+    reset_row = models.PasswordResetToken(
+        user_id=user.id,
+        token_hash=token_hash,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+    )
+    db.add(reset_row)
+    await db.commit()
+
+    try:
+        await email_service.send_password_reset_email(
+            user.email,
+            email_service.build_password_reset_url(raw_token),
+        )
+    except email_service.EmailDeliveryUnavailable:
+        logger.exception("Password reset email delivery failed")
+        await db.execute(
+            delete(models.PasswordResetToken).where(
+                models.PasswordResetToken.token_hash == token_hash
+            )
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password recovery is temporarily unavailable. Please try again later.",
+        )
+    return {"message": generic_message}
+
+
+@router.post("/password-reset/confirm")
+async def confirm_password_reset(
+    body: schemas.PasswordResetConfirmRequest,
+    request: Request,
+    db: AsyncSession = Depends(database.get_db),
+):
+    await security.consume_rate_limit(
+        security.rate_limit_key("password-reset:confirm-ip", _extract_client_ip(request)),
+        limit=10, window_minutes=60, db=db,
+    )
+    token_hash = security.hash_refresh_token(body.token)
+    result = await db.execute(
+        select(models.PasswordResetToken)
+        .where(models.PasswordResetToken.token_hash == token_hash)
+        .with_for_update()
+    )
+    reset_row = result.scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if not reset_row or reset_row.consumed_at is not None:
+        raise HTTPException(status_code=400, detail="This password reset link is invalid or expired.")
+    expires_at = reset_row.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= now:
+        reset_row.consumed_at = now
+        await db.commit()
+        raise HTTPException(status_code=400, detail="This password reset link is invalid or expired.")
+
+    user = await db.get(models.User, reset_row.user_id)
+    if not user or not user.is_active:
+        reset_row.consumed_at = now
+        await db.commit()
+        raise HTTPException(status_code=400, detail="This password reset link is invalid or expired.")
+
+    user.password_hash = security.hash_password(body.new_password)
+    user.token_version += 1
+    reset_row.consumed_at = now
+    await db.execute(
+        delete(models.AuthSession).where(models.AuthSession.user_id == user.id)
+    )
+    await db.commit()
+    return {"message": "Password updated. Please sign in again."}
 
 @router.get("/me", response_model=schemas.UserRead)
 async def get_me(

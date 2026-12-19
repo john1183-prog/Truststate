@@ -12,13 +12,23 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await page.getByRole('link', { name: 'Saved', exact: true }).click();
   await expect(page.getByText('No available saved properties')).toBeVisible();
   await page.getByRole('link', { name: 'Browse Properties', exact: true }).click();
-  await expect(page.getByText('CI Public Listing')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'CI Public Listing' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Save CI Public Listing to saved properties' }).click();
   await page.getByRole('link', { name: 'Saved', exact: true }).click();
   await expect(page.getByText('CI Public Listing')).toBeVisible();
   await page.getByRole('button', { name: 'Remove CI Public Listing from saved properties' }).click();
   await expect(page.getByText('No available saved properties')).toBeVisible();
   await page.getByRole('link', { name: 'Browse Properties', exact: true }).click();
+  await page.goto('/legal');
+  await page.getByRole('button', { name: 'Request General Title Due Diligence' }).click();
+  await page.locator('input[name="name"]').fill('CI Legal Client');
+  await page.locator('input[name="phone"]').fill('08012345670');
+  await page.locator('input[name="email"]').fill('ci-legal-client@example.com');
+  await page.locator('select[name="service_type"]').selectOption('Title Verification');
+  await page.locator('textarea[name="message"]').fill('Please review the title documents for a property in Ibadan.');
+  await page.getByRole('button', { name: 'Submit Legal Inquiry' }).click();
+  await expect(page.getByRole('heading', { name: 'Request Submitted' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('link', { name: 'Join', exact: true }).click();
 
   await page.locator('#name').fill('CI Test Agent');
@@ -69,5 +79,43 @@ test('guest, agent and lawyer onboarding journeys', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/lawyer$/);
   await expect(page.getByText('Professional verification pending')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign Out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+
+  await page.locator('#login-email').fill(process.env.E2E_ADMIN_EMAIL!);
+  await page.locator('#login-password').fill(process.env.E2E_ADMIN_PASSWORD!);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByText('Admin Console')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Lawyers', exact: true }).click();
+  const lawyerRow = page.locator('article').filter({ hasText: 'CI Test Lawyer' });
+  await expect(lawyerRow).toBeVisible();
+  await lawyerRow.getByRole('button', { name: 'Verify' }).click();
+  await expect(lawyerRow.getByRole('button', { name: 'Unverify' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Listings', exact: true }).click();
+  await expect(page.getByText(listingTitle)).toBeVisible();
+  await page.getByRole('button', { name: 'Legal Requests', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Legal Requests' })).toBeVisible();
+  await expect(page.getByText('CI Legal Client')).toBeVisible();
+  const assignment = page.locator('select[aria-label^="Assign counsel for request"]');
+  await assignment.selectOption({ label: 'CI Test Lawyer' });
+  await expect(assignment).toHaveValue(/^[0-9]+$/);
+  await page.getByRole('button', { name: 'Listings', exact: true }).click();
+  await page.getByRole('button', { name: 'Legal Requests', exact: true }).click();
+  await expect(assignment).toHaveValue(/^[0-9]+$/);
+
+  await page.getByRole('button', { name: 'Sign Out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.locator('#login-email').fill(lawyerEmail);
+  await page.locator('#login-password').fill('StrongPass123!');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page).toHaveURL(/\/lawyer$/);
+  await expect(page.getByText('Assigned legal requests')).toBeVisible();
+  await expect(page.getByText('CI Legal Client')).toBeVisible();
+  await page.getByRole('button', { name: 'Mark Contacted' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByText('completed', { exact: true })).toBeVisible();
   expect(pageErrors).toEqual([]);
 });

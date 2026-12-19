@@ -73,6 +73,7 @@ async def gallery_context(monkeypatch):
                 "other_token": security.create_access_token(other_agent.id, other_agent.role.value, other_agent.token_version),
             }
 
+            await db.execute(delete(models.PropertyImage).where(models.PropertyImage.property_id == prop.id))
             await db.execute(delete(models.Property).where(models.Property.id == prop.id))
             await db.execute(delete(models.User).where(models.User.id.in_([owner.id, other_agent.id])))
             await db.commit()

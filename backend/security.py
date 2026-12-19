@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 from fastapi import Depends, HTTPException, status, Request, Response
 from fastapi.security import OAuth2PasswordBearer
-from jose import jwt, JWTError
+import jwt
 from argon2 import PasswordHasher
 from sqlalchemy import text, func, update, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,24 +63,35 @@ REFRESH_TOKEN_MAX_AGE_SECONDS = 604800  # 7 days (7 * 24 * 3600)
 
 
 def get_cookie_config() -> dict:
-    """Return environment-appropriate cookie attributes for refresh token."""
-    if IS_PRODUCTION:
+    """Return cookie attributes compatible with split Vercel app/API origins."""
+    is_vercel_deployment = (
+        os.getenv("VERCEL") == "1"
+        or os.getenv("VERCEL_ENV") in {"preview", "production"}
+    )
+    if IS_PRODUCTION or is_vercel_deployment:
+        # Cross-site frontend/API requests require SameSite=None and Secure.
         return {
-            "key": "refresh_token",
-            "httponly": True,
-            "secure": True,
-            "samesite": "strict",
-            "path": "/auth",
+            "key": "refresh_token", "httponly": True, "secure": True,
+            "samesite": "none", "path": "/auth",
             "max_age": REFRESH_TOKEN_MAX_AGE_SECONDS,
         }
     return {
-        "key": "refresh_token",
-        "httponly": True,
-        "secure": False,
-        "samesite": "lax",
-        "path": "/auth",
+        "key": "refresh_token", "httponly": True, "secure": False,
+        "samesite": "lax", "path": "/auth",
         "max_age": REFRESH_TOKEN_MAX_AGE_SECONDS,
     }
+
+
+def validate_cookie_request_origin(request: Request) -> None:
+    """Reject CSRF attempts against endpoints that consume the refresh cookie."""
+    origin = request.headers.get("origin")
+    allowed_origins = {
+        value.strip()
+        for value in os.getenv("ALLOWED_ORIGINS", "").split(",")
+        if value.strip()
+    }
+    if not origin or origin not in allowed_origins or "*" in allowed_origins:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Request origin is not allowed")
 
 
 def set_refresh_cookie(response: Response, token: str) -> None:
@@ -234,6 +245,53 @@ async def consume_and_rotate_refresh_token(
 # -----------------------------------------------------------------------------
 # PostgreSQL-Backed Rate Limiter
 # -----------------------------------------------------------------------------
+def get_client_ip(request: Request) -> str:
+    """Use proxy-supplied client IP only on Vercel; ignore spoofable local headers."""
+    if os.getenv("VERCEL") == "1":
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip:
+            return real_ip.strip()[:64]
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[-1].strip()[:64]
+    if request.client and request.client.host:
+        return request.client.host[:64]
+    return "unknown"
+
+
+def rate_limit_key(scope: str, value: str) -> str:
+    digest = hashlib.sha256(value.strip().lower().encode("utf-8")).hexdigest()
+    return f"{scope}:{digest}"
+
+
+async def consume_rate_limit(key: str, limit: int, window_minutes: int, db: AsyncSession) -> None:
+    """Atomically count every public form submission and persist the window."""
+    result = await db.execute(text("""
+        INSERT INTO auth_rate_limits (key, attempts, window_start)
+        VALUES (:key, 1, NOW())
+        ON CONFLICT (key) DO UPDATE SET
+            attempts = CASE
+                WHEN auth_rate_limits.window_start < NOW() - (INTERVAL '1 minute' * :window)
+                THEN 1 ELSE auth_rate_limits.attempts + 1 END,
+            window_start = CASE
+                WHEN auth_rate_limits.window_start < NOW() - (INTERVAL '1 minute' * :window)
+                THEN NOW() ELSE auth_rate_limits.window_start END
+        RETURNING attempts, window_start
+    """), {"key": key, "window": window_minutes})
+    entry = result.one()
+    await db.commit()
+    if entry.attempts > limit:
+        started = entry.window_start
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        remaining = int((started + timedelta(minutes=window_minutes) - datetime.now(timezone.utc)).total_seconds())
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests. Please try again later.",
+            headers={"Retry-After": str(max(remaining, 1))},
+        )
+
+
 async def check_rate_limit(
     key: str,
     limit: int,
@@ -334,7 +392,7 @@ async def get_current_user(
                 headers={"WWW-Authenticate": "Bearer"},
             )
         user_id = int(sub)
-    except (JWTError, ValueError, TypeError):
+    except (jwt.InvalidTokenError, ValueError, TypeError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication credentials",

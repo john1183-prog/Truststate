@@ -13,24 +13,24 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _extract_client_ip(request: Request) -> str:
-    """Extract client IP respecting X-Forwarded-For if behind a proxy."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client and request.client.host:
-        return request.client.host
-    return "127.0.0.1"
-
+    return security.get_client_ip(request)
 
 @router.post("/register", response_model=schemas.UserRead, status_code=status.HTTP_201_CREATED)
 async def register_user(
     user_in: schemas.UserRegister,
+    request: Request,
     db: AsyncSession = Depends(database.get_db),
 ):
     """
     Public registration for seekers, agents, and lawyers.
     Registration as admin is strictly rejected with 422.
     """
+    client_ip = _extract_client_ip(request)
+    await security.consume_rate_limit(
+        security.rate_limit_key("public:register:ip", client_ip),
+        limit=5, window_minutes=60, db=db,
+    )
+
     if user_in.role == models.RoleEnum.admin:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -48,6 +48,13 @@ async def register_user(
             status_code=status.HTTP_409_CONFLICT,
             detail="A user with this email already exists",
         )
+
+    if user_in.bar_enrollment_number:
+        enrollment_res = await db.execute(select(models.User.id).where(
+            models.User.bar_enrollment_number == user_in.bar_enrollment_number
+        ))
+        if enrollment_res.scalar_one_or_none():
+            raise HTTPException(status_code=409, detail="This Bar enrollment number is already registered")
 
     # Hash password with Argon2id
     hashed_pw = security.hash_password(user_in.password)
@@ -167,6 +174,7 @@ async def refresh_token(
     - Detects reuse of consumed tokens and revokes all active sessions for the user
     - Returns new 15-minute access token and sets new 7-day refresh cookie
     """
+    security.validate_cookie_request_origin(request)
     raw_token = request.cookies.get("refresh_token")
     if not raw_token:
         raise HTTPException(
@@ -214,6 +222,7 @@ async def logout(
     - Deletes matching refresh session row if token present
     - Clears HttpOnly refresh cookie with matching attributes
     """
+    security.validate_cookie_request_origin(request)
     raw_token = request.cookies.get("refresh_token")
     if raw_token:
         token_hash = security.hash_refresh_token(raw_token)

@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text, func, update
@@ -40,6 +40,8 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS specializations VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS bio VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS years_of_experience INTEGER;"))
+        await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS bar_enrollment_number VARCHAR(80);"))
+        await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_bar_enrollment_number ON users (bar_enrollment_number) WHERE bar_enrollment_number IS NOT NULL;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS password_hash VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;"))
         await conn.execute(text("UPDATE users SET token_version = 1 WHERE token_version IS NULL;"))
@@ -128,9 +130,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Trust Estate MVP API", lifespan=lifespan)
 
 # CORS configuration for cross-origin frontend communication with credentials
-allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173")
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "")
 allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
 if "*" in allowed_origins:
+    raise RuntimeError("ALLOWED_ORIGINS must contain explicit origins when credentials are enabled")
+if not allowed_origins:
+    if os.getenv("VERCEL_ENV") == "production" or os.getenv("ENVIRONMENT", "").lower() == "production":
+        raise RuntimeError("ALLOWED_ORIGINS is mandatory in production")
     allowed_origins = ["http://localhost:5173"]
 
 app.add_middleware(
@@ -142,6 +148,36 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+
+
+@app.get("/health/live", tags=["Health"])
+async def health_live():
+    return {"status": "ok"}
+
+
+@app.get("/health/ready", tags=["Health"])
+async def health_ready(db: AsyncSession = Depends(database.get_db)):
+    try:
+        await db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Service is not ready")
+    return {"status": "ready"}
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    if os.getenv("VERCEL") == "1" or os.getenv("VERCEL_ENV") == "production":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.url.path.startswith("/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 # --- Users Routes ---
 
@@ -191,6 +227,22 @@ async def update_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     update_data = user_in.model_dump(exclude_unset=True)
+    if "bar_enrollment_number" in update_data:
+        update_data["bar_enrollment_number"] = (update_data["bar_enrollment_number"] or "").strip().upper() or None
+        enrollment_number = update_data["bar_enrollment_number"]
+        if enrollment_number:
+            duplicate = await db.execute(select(models.User.id).where(
+                models.User.bar_enrollment_number == enrollment_number,
+                models.User.id != user_id,
+            ))
+            if duplicate.scalar_one_or_none():
+                raise HTTPException(status_code=409, detail="This Bar enrollment number is already registered")
+    if db_user.role == models.RoleEnum.lawyer and update_data.get("is_verified") is True:
+        enrollment_number = update_data.get("bar_enrollment_number", db_user.bar_enrollment_number)
+        if not (enrollment_number or "").strip():
+            raise HTTPException(status_code=422, detail="A Bar enrollment number is required before verifying a lawyer")
+    if db_user.role == models.RoleEnum.lawyer and "bar_enrollment_number" in update_data and "is_verified" not in update_data:
+        db_user.is_verified = False
     if "specializations" in update_data and isinstance(update_data["specializations"], list):
         update_data["specializations"] = ", ".join(update_data["specializations"])
     for field, value in update_data.items():
@@ -642,9 +694,14 @@ async def delete_property_image(
 async def create_inspection_request(
     property_id: int,
     request_in: schemas.InspectionRequestCreate,
+    request: Request,
     db: AsyncSession = Depends(database.get_db),
 ):
     """Public route: a seeker requests to schedule a view of an approved property."""
+    client_ip = security.get_client_ip(request)
+    phone = "".join(character for character in request_in.phone if character.isdigit())
+    await security.consume_rate_limit(security.rate_limit_key("public:inspection:ip", client_ip), 10, 60, db)
+    await security.consume_rate_limit(security.rate_limit_key("public:inspection:phone", phone), 3, 60, db)
     result = await db.execute(
         select(models.Property)
         .where(models.Property.id == property_id)
@@ -726,6 +783,7 @@ async def update_inspection_request(
         select(models.InspectionRequest)
         .where(models.InspectionRequest.id == inspection_id)
         .options(selectinload(models.InspectionRequest.property))
+        .with_for_update()
     )
     db_request = result.scalar_one_or_none()
     if not db_request:
@@ -744,7 +802,31 @@ async def update_inspection_request(
             detail="Not authorized to update this inspection request",
         )
 
+    if is_owner:
+        allowed_transitions = {
+            models.InspectionStatusEnum.pending: {
+                models.InspectionStatusEnum.confirmed,
+                models.InspectionStatusEnum.cancelled,
+            },
+            models.InspectionStatusEnum.confirmed: {
+                models.InspectionStatusEnum.completed,
+                models.InspectionStatusEnum.cancelled,
+            },
+        }
+        if request_in.status not in allowed_transitions.get(db_request.status, set()):
+            raise HTTPException(status_code=409, detail="This inspection is closed or cannot make that transition")
+
+    previous_status = db_request.status
     db_request.status = request_in.status
+    if is_admin and previous_status != request_in.status and db_request.property is not None:
+        db.add(models.Notification(
+            user_id=db_request.property.agent_id,
+            recipient_role=None,
+            notification_type="inspection_status",
+            title="Inspection Request Updated",
+            message=f"An inspection request for {db_request.property.title} was marked {request_in.status.value}.",
+            link="/agent",
+        ))
     await db.commit()
 
     result = await db.execute(
@@ -781,9 +863,14 @@ async def list_lawyers(
 )
 async def create_legal_request(
     request_in: schemas.LegalRequestCreate,
+    request: Request,
     db: AsyncSession = Depends(database.get_db),
 ):
     """Public route: submit a legal service inquiry or lead."""
+    client_ip = security.get_client_ip(request)
+    phone = "".join(character for character in request_in.phone if character.isdigit())
+    await security.consume_rate_limit(security.rate_limit_key("public:legal:ip", client_ip), 5, 60, db)
+    await security.consume_rate_limit(security.rate_limit_key("public:legal:phone", phone), 3, 60, db)
     # If a specific lawyer is targeted, verify the lawyer exists, is active, and verified
     if request_in.lawyer_id is not None:
         res = await db.execute(
@@ -872,22 +959,117 @@ async def update_legal_request(
     current_user: models.User = Depends(security.require_admin),
     db: AsyncSession = Depends(database.get_db),
 ):
-    """Admin route: update status of a legal request (contacted, completed, cancelled)."""
+    """Admin route: assign a verified lawyer and/or update a legal lead."""
+    updates = request_in.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one field must be provided")
     result = await db.execute(
-        select(models.LegalRequest).where(models.LegalRequest.id == request_id)
+        select(models.LegalRequest).where(models.LegalRequest.id == request_id).with_for_update()
     )
     db_request = result.scalar_one_or_none()
     if not db_request:
         raise HTTPException(status_code=404, detail="Legal request not found")
 
-    db_request.status = request_in.status
-    await db.commit()
+    if "lawyer_id" in updates:
+        new_lawyer_id = updates["lawyer_id"]
+        if new_lawyer_id is not None:
+            lawyer_result = await db.execute(select(models.User).where(
+                models.User.id == new_lawyer_id,
+                models.User.role == models.RoleEnum.lawyer,
+                models.User.is_active == True,
+                models.User.is_verified == True,
+            ))
+            if not lawyer_result.scalar_one_or_none():
+                raise HTTPException(status_code=404, detail="Verified active lawyer not found")
+            if db_request.lawyer_id != new_lawyer_id:
+                previous_lawyer_id = db_request.lawyer_id
+                db_request.lawyer_id = new_lawyer_id
+                if previous_lawyer_id is not None:
+                    db.add(models.Notification(
+                        user_id=previous_lawyer_id, recipient_role=None,
+                        notification_type="legal_request_reassigned",
+                        title="Legal Request Reassigned",
+                        message=f"The inquiry for {db_request.service_type} has been moved to another lawyer.",
+                        link="/lawyer",
+                    ))
+                db.add(models.Notification(
+                    user_id=new_lawyer_id, recipient_role=None,
+                    notification_type="legal_request_assigned",
+                    title="Legal Request Assigned",
+                    message=f"A client inquiry for {db_request.service_type} has been assigned to you.",
+                    link="/lawyer",
+                ))
+        else:
+            previous_lawyer_id = db_request.lawyer_id
+            db_request.lawyer_id = None
+            if previous_lawyer_id is not None:
+                db.add(models.Notification(
+                    user_id=previous_lawyer_id, recipient_role=None,
+                    notification_type="legal_request_unassigned",
+                    title="Legal Request Unassigned",
+                    message=f"The inquiry for {db_request.service_type} is no longer assigned to you.",
+                    link="/lawyer",
+                ))
 
-    result = await db.execute(
-        select(models.LegalRequest)
-        .where(models.LegalRequest.id == request_id)
-        .options(selectinload(models.LegalRequest.lawyer))
-    )
+    if "status" in updates:
+        previous_status = db_request.status
+        db_request.status = updates["status"]
+        if db_request.lawyer_id is not None and previous_status != db_request.status:
+            db.add(models.Notification(
+                user_id=db_request.lawyer_id, recipient_role=None,
+                notification_type="legal_request_status_admin",
+                title="Legal Request Status Updated",
+                message=f"An administrator changed the {db_request.service_type} inquiry to {db_request.status.value}.",
+                link="/lawyer",
+            ))
+    await db.commit()
+    result = await db.execute(select(models.LegalRequest).where(
+        models.LegalRequest.id == request_id
+    ).options(selectinload(models.LegalRequest.lawyer)))
+    return result.scalar_one()
+
+
+@app.patch("/lawyer/legal-requests/{request_id}", response_model=schemas.LegalRequestRead)
+async def update_lawyer_legal_request(
+    request_id: int,
+    request_in: schemas.LegalRequestLawyerUpdate,
+    current_user: models.User = Depends(security.require_verified_lawyer),
+    db: AsyncSession = Depends(database.get_db),
+):
+    """A verified lawyer may update only a lead assigned to their own account."""
+    if request_in.status == models.LegalRequestStatusEnum.pending:
+        raise HTTPException(status_code=422, detail="Lawyers cannot return a request to the pending queue")
+    result = await db.execute(select(models.LegalRequest).where(
+        models.LegalRequest.id == request_id,
+        models.LegalRequest.lawyer_id == current_user.id,
+    ).with_for_update())
+    db_request = result.scalar_one_or_none()
+    if not db_request:
+        raise HTTPException(status_code=404, detail="Assigned legal request not found")
+    allowed_transitions = {
+        models.LegalRequestStatusEnum.pending: {
+            models.LegalRequestStatusEnum.contacted,
+            models.LegalRequestStatusEnum.cancelled,
+        },
+        models.LegalRequestStatusEnum.contacted: {
+            models.LegalRequestStatusEnum.completed,
+            models.LegalRequestStatusEnum.cancelled,
+        },
+    }
+    if request_in.status not in allowed_transitions.get(db_request.status, set()):
+        raise HTTPException(status_code=409, detail="This legal request is already closed or cannot make that transition")
+    db_request.status = request_in.status
+    db.add(models.Notification(
+        user_id=None, recipient_role=models.RoleEnum.admin,
+        notification_type="legal_request_status",
+        title="Lawyer Updated a Legal Request",
+        message=f"The assigned lawyer marked a {db_request.service_type} request as {request_in.status.value}.",
+        link="/admin?tab=legal_requests",
+    ))
+    await db.commit()
+    result = await db.execute(select(models.LegalRequest).where(
+        models.LegalRequest.id == request_id
+    ).options(selectinload(models.LegalRequest.lawyer)))
     return result.scalar_one()
 
 # --- Notifications Routes ---

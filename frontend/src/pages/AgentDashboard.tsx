@@ -2,9 +2,10 @@ import React, { useState, useEffect, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { PropertyCreate, PropertyRead, PropertyTypeEnum, NotificationRead } from '../types';
-import { Upload, Home, List, AlertCircle, CheckCircle, Bell, Check, ExternalLink } from 'lucide-react';
+import { Upload, Home, List, AlertCircle, CheckCircle, Bell, Check, ExternalLink, CalendarDays } from 'lucide-react';
 import { useNotificationPolling } from '../hooks/useNotificationPolling';
 import { PropertyImageManager } from '../components/PropertyImageManager';
+import { AgentInspectionsPanel } from '../components/AgentInspectionsPanel';
 
 const STATUS_STYLES: Record<string, string> = {
   approved: 'bg-emerald-100 text-emerald-800',
@@ -15,7 +16,7 @@ const STATUS_STYLES: Record<string, string> = {
 
 export const AgentDashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'upload' | 'listings' | 'notifications'>('listings');
+  const [activeTab, setActiveTab] = useState<'upload' | 'listings' | 'inspections' | 'notifications'>('listings');
   const [myListings, setMyListings] = useState<PropertyRead[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,6 +191,13 @@ export const AgentDashboard: React.FC = () => {
             My Listings
           </button>
           <button
+            onClick={() => setActiveTab('inspections')}
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm transition-colors shrink-0 ${activeTab === 'inspections' ? 'bg-[#C9A84C] text-black' : 'text-white/60 hover:bg-white/5'}`}
+          >
+            <CalendarDays size={18} />
+            Viewing Requests
+          </button>
+          <button
             onClick={() => setActiveTab('upload')}
             className={`flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm transition-colors shrink-0 ${activeTab === 'upload' ? 'bg-[#C9A84C] text-black' : 'text-white/60 hover:bg-white/5'}`}
           >
@@ -295,8 +303,9 @@ export const AgentDashboard: React.FC = () => {
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className={labelClass}>Property Image (Main)</label>
-                  <input required type="file" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="w-full px-4 py-2.5 border border-gray-200 rounded-xl file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#FBF5E6] file:text-[#b8963e] hover:file:bg-[#C9A84C]/20" />
+                  <label className={labelClass}>Property Image (Optional)</label>
+                  <input aria-label="Optional main property image" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="w-full px-4 py-2.5 border border-gray-200 rounded-xl file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#FBF5E6] file:text-[#b8963e] hover:file:bg-[#C9A84C]/20" />
+                  <p className="text-xs text-gray-400 mt-1">You can publish a pending listing without a photo and add images later in My Listings.</p>
                 </div>
               </div>
 
@@ -387,6 +396,8 @@ export const AgentDashboard: React.FC = () => {
           </div>
         )}
 
+        {activeTab === 'inspections' && <AgentInspectionsPanel />}
+
         {activeTab === 'notifications' && (
           <div className="max-w-4xl mx-auto">
             <div className="flex items-center justify-between mb-6">
@@ -468,21 +479,4 @@ export const AgentDashboard: React.FC = () => {
                       )}
                       {n.link && (
                         <button
-                          onClick={() => handleNotificationNavigate(n.link)}
-                          className="flex items-center gap-1.5 text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3.5 py-2 rounded-lg transition-colors"
-                        >
-                          <span>View</span>
-                          <ExternalLink size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-    </div>
-  );
-};
+        

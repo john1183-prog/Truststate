@@ -46,6 +46,7 @@ export interface UserRead {
   specializations?: string[];
   bio?: string;
   years_of_experience?: number;
+  bar_enrollment_number?: string;
 }
 
 export type User = UserRead;
@@ -59,6 +60,7 @@ export interface UserRegister {
   specializations?: string[];
   bio?: string;
   years_of_experience?: number;
+  bar_enrollment_number?: string;
 }
 
 export interface LoginRequest {
@@ -83,6 +85,7 @@ export interface UserUpdate {
   specializations?: string[];
   bio?: string;
   years_of_experience?: number;
+  bar_enrollment_number?: string;
 }
 
 // --- Property Image Types ---
@@ -200,6 +203,7 @@ export interface LawyerSummary {
   phone: string;
   specializations?: string[];
   years_of_experience?: number;
+  bar_enrollment_number?: string;
   is_verified: boolean;
 }
 

@@ -79,7 +79,7 @@ export const HomePage: React.FC = () => {
         <div className="max-w-6xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 bg-[#C9A84C]/15 text-[#C9A84C] text-xs font-bold px-3 py-1.5 rounded-full mb-6 uppercase tracking-wider border border-[#C9A84C]/30">
             <CheckCircle size={13} />
-            100% Verified Listings
+            Admin-reviewed Listings
           </div>
 
           <h1 className="text-4xl md:text-6xl font-black tracking-tight leading-tight mb-5">
@@ -87,7 +87,7 @@ export const HomePage: React.FC = () => {
             <span className="text-[#C9A84C]">actually trust.</span>
           </h1>
           <p className="text-white/60 text-lg max-w-xl mx-auto mb-10">
-            No fake listings. No ghost agents. Just real, verified properties in Nigeria.
+            Browse properties reviewed by the Trust Estate team, with clear agent details and enquiry paths.
           </p>
 
           {/* Search bar */}
@@ -206,19 +206,4 @@ export const HomePage: React.FC = () => {
         <section className="bg-[#0A0A0A] rounded-3xl p-10 md:p-14 text-center relative overflow-hidden">
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-[#C9A84C]" />
           <p className="text-[#C9A84C] text-xs font-black uppercase tracking-widest mb-3">For Agents & Landlords</p>
-          <h2 className="text-3xl font-black text-white mb-3">List your property today.</h2>
-          <p className="text-white/50 text-sm max-w-md mx-auto mb-8">
-            Reach serious buyers and tenants. Get verified. Stand out on Nigeria's most trusted property platform.
-          </p>
-          <Link
-            to="/agent"
-            className="inline-flex items-center gap-2 bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black px-8 py-4 rounded-xl transition-colors text-sm"
-          >
-            List a Property
-          </Link>
-        </section>
-
-      </main>
-    </div>
-  );
-};
+          <h2 className="text-3xl font-black text-white mb-3">List your pr

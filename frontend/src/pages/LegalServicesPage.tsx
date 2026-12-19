@@ -209,13 +209,14 @@ export const LegalServicesPage: React.FC = () => {
                         {lawyer.is_verified && (
                           <span
                             className="inline-flex items-center gap-1 text-[#C9A84C] text-xs font-bold"
-                            title="Verified Identity by Trust Estate"
+                            title="Professional enrollment checked by Trust Estate"
                           >
                             <ShieldCheck size={15} />
                           </span>
                         )}
                       </div>
 
+                      {lawyer.bar_enrollment_number && <p className="text-[11px] text-gray-400 mt-1">Bar enrollment: {lawyer.bar_enrollment_number}</p>}
                       <div className="flex items-center gap-3 text-xs text-gray-500 mt-1.5">
                         {lawyer.years_of_experience !== undefined && lawyer.years_of_experience !== null && (
                           <span className="flex items-center gap-1 font-semibold text-gray-700">
@@ -279,7 +280,7 @@ export const LegalServicesPage: React.FC = () => {
                         onClick={() => handleOpenModal(lawyer, 'Title Verification')}
                         className="w-full bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black py-2.5 px-2 rounded-xl text-xs transition-colors text-center shadow-xs"
                       >
-                        Book Consultation
+                        Request Consultation
                       </button>
                       <button
                         onClick={() => handleOpenModal(lawyer, 'Contract Drafting')}

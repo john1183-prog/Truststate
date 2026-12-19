@@ -27,7 +27,7 @@ async def gallery_context(monkeypatch):
             owner = models.User(
                 role=models.RoleEnum.agent,
                 name="Gallery Owner",
-                email=f"gallery-owner-{suffix}@example.test",
+                email=f"gallery-owner-{suffix}@example.com",
                 phone="08000000001",
                 is_verified=False,
                 is_active=True,
@@ -37,14 +37,19 @@ async def gallery_context(monkeypatch):
             other_agent = models.User(
                 role=models.RoleEnum.agent,
                 name="Other Agent",
-                email=f"gallery-other-{suffix}@example.test",
+                email=f"gallery-other-{suffix}@example.com",
                 phone="08000000002",
                 is_verified=False,
                 is_active=True,
                 token_version=1,
                 password_hash="not-used-in-this-test",
             )
-            db.add_all([owner, other_agent])
+            admin = models.User(
+                role=models.RoleEnum.admin, name="Gallery Admin",
+                email=f"gallery-admin-{suffix}@example.com", phone="08000000010",
+                is_active=True, token_version=1,
+            )
+            db.add_all([owner, other_agent, admin])
             await db.flush()
             prop = models.Property(
                 agent_id=owner.id,
@@ -68,14 +73,24 @@ async def gallery_context(monkeypatch):
             yield {
                 "owner": owner,
                 "other": other_agent,
+                "admin": admin,
                 "property": prop,
                 "owner_token": security.create_access_token(owner.id, owner.role.value, owner.token_version),
                 "other_token": security.create_access_token(other_agent.id, other_agent.role.value, other_agent.token_version),
+                "admin_token": security.create_access_token(admin.id, admin.role.value, admin.token_version),
             }
 
-            await db.execute(delete(models.PropertyImage).where(models.PropertyImage.property_id == prop.id))
-            await db.execute(delete(models.Property).where(models.Property.id == prop.id))
-            await db.execute(delete(models.User).where(models.User.id.in_([owner.id, other_agent.id])))
+            owned_property_ids = select(models.Property.id).where(models.Property.agent_id == owner.id)
+            await db.execute(delete(models.InspectionRequest).where(models.InspectionRequest.property_id.in_(owned_property_ids)))
+            await db.execute(delete(models.PropertyImage).where(models.PropertyImage.property_id.in_(owned_property_ids)))
+            await db.execute(delete(models.Property).where(models.Property.agent_id == owner.id))
+            await db.execute(delete(models.AuthRateLimit).where(models.AuthRateLimit.key.like("public:inspection:%")))
+            await db.execute(delete(models.AuthRateLimit).where(models.AuthRateLimit.key.like("public:register:%")))
+            await db.execute(delete(models.Notification).where(
+                (models.Notification.user_id.in_([owner.id, other_agent.id, admin.id]))
+                | (models.Notification.recipient_role == models.RoleEnum.admin)
+            ))
+            await db.execute(delete(models.User).where(models.User.id.in_([owner.id, other_agent.id, admin.id])))
             await db.commit()
 
 
@@ -196,3 +211,271 @@ async def test_image_upload_rejects_mismatched_file_signature(monkeypatch):
     with pytest.raises(cloudinary_utils.ImageUploadError) as error:
         await cloudinary_utils.upload_image(upload)
     assert error.value.status_code == 415
+
+
+def test_vercel_refresh_cookie_supports_cross_site_api(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    cookie = security.get_cookie_config()
+    assert cookie["secure"] is True
+    assert cookie["samesite"] == "none"
+    assert cookie["httponly"] is True
+    assert cookie["path"] == "/auth"
+
+
+@pytest.mark.asyncio
+async def test_refresh_and_logout_reject_untrusted_origins(gallery_context, monkeypatch):
+    monkeypatch.setenv("ALLOWED_ORIGINS", "http://localhost:5173")
+    async with AsyncClient(
+        transport=ASGITransport(app=main.app),
+        base_url="http://test",
+    ) as client:
+        client.cookies.set("refresh_token", "invalid-token", path="/auth")
+        evil_headers = {"Origin": "https://attacker.example"}
+        refresh = await client.post(
+            "/auth/refresh",
+            headers=evil_headers,
+        )
+        logout = await client.post(
+            "/auth/logout",
+            headers=evil_headers,
+        )
+        assert refresh.status_code == 403
+        assert logout.status_code == 403
+
+        allowed_refresh = await client.post(
+            "/auth/refresh",
+            headers={"Origin": "http://localhost:5173"},
+        )
+        assert allowed_refresh.status_code == 401
+
+
+@pytest_asyncio.fixture
+async def legal_context():
+    async with main.app.router.lifespan_context(main.app):
+        async with database.AsyncSessionLocal() as db:
+            suffix = uuid.uuid4().hex
+            lawyer = models.User(role=models.RoleEnum.lawyer, name="Verified Lawyer", email=f"lawyer-{suffix}@example.com", phone="08000000003", is_verified=True, is_active=True, token_version=1, bar_enrollment_number=f"NBA-{suffix}")
+            other_lawyer = models.User(role=models.RoleEnum.lawyer, name="Other Lawyer", email=f"other-lawyer-{suffix}@example.com", phone="08000000004", is_verified=True, is_active=True, token_version=1, bar_enrollment_number=f"NBA-OTHER-{suffix}")
+            admin = models.User(role=models.RoleEnum.admin, name="Test Admin", email=f"admin-{suffix}@example.com", phone="08000000005", is_active=True, token_version=1)
+            agent = models.User(role=models.RoleEnum.agent, name="Test Agent", email=f"agent-{suffix}@example.com", phone="08000000006", is_active=True, token_version=1)
+            unverified_lawyer = models.User(role=models.RoleEnum.lawyer, name="Awaiting Verification", email=f"awaiting-{suffix}@example.com", phone="08000000008", is_active=True, token_version=1)
+            db.add_all([lawyer, other_lawyer, admin, agent, unverified_lawyer])
+            await db.flush()
+            lead = models.LegalRequest(name="Client", phone="08000000007", service_type="Title Verification", message="Please review the title documents.")
+            db.add(lead)
+            await db.commit()
+            await db.refresh(lead)
+            yield {
+                "lawyer": lawyer, "other_lawyer": other_lawyer, "admin": admin,
+                "agent": agent, "unverified_lawyer": unverified_lawyer, "lead": lead,
+                "lawyer_token": security.create_access_token(lawyer.id, lawyer.role.value, lawyer.token_version),
+                "other_lawyer_token": security.create_access_token(other_lawyer.id, other_lawyer.role.value, other_lawyer.token_version),
+                "admin_token": security.create_access_token(admin.id, admin.role.value, admin.token_version),
+            }
+            user_ids = [lawyer.id, other_lawyer.id, admin.id, agent.id, unverified_lawyer.id]
+            await db.execute(delete(models.Notification).where(
+                (models.Notification.user_id.in_(user_ids))
+                | (models.Notification.recipient_role == models.RoleEnum.admin)
+            ))
+            await db.execute(delete(models.LegalRequest).where(models.LegalRequest.id == lead.id))
+            await db.execute(delete(models.User).where(models.User.id.in_(user_ids)))
+            await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_admin_assignment_and_lawyer_owned_legal_lead_updates(legal_context):
+    context = legal_context
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        admin_headers = {"Authorization": f"Bearer {context['admin_token']}"}
+        lawyer_headers = {"Authorization": f"Bearer {context['lawyer_token']}"}
+        other_headers = {"Authorization": f"Bearer {context['other_lawyer_token']}"}
+        lead_id = context["lead"].id
+
+        missing_bar = await client.patch(
+            f"/users/{context['unverified_lawyer'].id}", headers=admin_headers,
+            json={"is_verified": True},
+        )
+        assert missing_bar.status_code == 422
+        verified = await client.patch(
+            f"/users/{context['unverified_lawyer'].id}", headers=admin_headers,
+            json={"bar_enrollment_number": f"NBA-NEW-{uuid.uuid4().hex}", "is_verified": True},
+        )
+        assert verified.status_code == 200 and verified.json()["is_verified"] is True
+
+        invalid = await client.patch(f"/admin/legal-requests/{lead_id}", headers=admin_headers, json={"lawyer_id": context["agent"].id})
+        assert invalid.status_code == 404
+        assigned = await client.patch(f"/admin/legal-requests/{lead_id}", headers=admin_headers, json={"lawyer_id": context["lawyer"].id})
+        assert assigned.status_code == 200, assigned.text
+        assert assigned.json()["lawyer"]["id"] == context["lawyer"].id
+
+        async with database.AsyncSessionLocal() as db:
+            notice = (await db.execute(select(models.Notification).where(
+                models.Notification.user_id == context["lawyer"].id,
+                models.Notification.notification_type == "legal_request_assigned",
+            ))).scalar_one_or_none()
+            assert notice is not None
+
+        own = await client.get("/lawyer/legal-requests/", headers=lawyer_headers)
+        other = await client.get("/lawyer/legal-requests/", headers=other_headers)
+        assert own.status_code == 200 and [r["id"] for r in own.json()] == [lead_id]
+        assert other.status_code == 200 and other.json() == []
+
+        forbidden = await client.patch(f"/lawyer/legal-requests/{lead_id}", headers=other_headers, json={"status": "contacted"})
+        assert forbidden.status_code == 404
+        updated = await client.patch(f"/lawyer/legal-requests/{lead_id}", headers=lawyer_headers, json={"status": "contacted"})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["status"] == "contacted"
+        cannot_requeue = await client.patch(f"/lawyer/legal-requests/{lead_id}", headers=lawyer_headers, json={"status": "pending"})
+        assert cannot_requeue.status_code == 422
+        completed = await client.patch(f"/lawyer/legal-requests/{lead_id}", headers=lawyer_headers, json={"status": "completed"})
+        assert completed.status_code == 200 and completed.json()["status"] == "completed"
+        closed_transition = await client.patch(f"/lawyer/legal-requests/{lead_id}", headers=lawyer_headers, json={"status": "contacted"})
+        assert closed_transition.status_code == 409
+        admin_status = await client.patch(f"/admin/legal-requests/{lead_id}", headers=admin_headers, json={"status": "cancelled"})
+        assert admin_status.status_code == 200
+        async with database.AsyncSessionLocal() as db:
+            status_notice = (await db.execute(select(models.Notification).where(
+                models.Notification.user_id == context["lawyer"].id,
+                models.Notification.notification_type == "legal_request_status_admin",
+            ))).scalar_one_or_none()
+            assert status_notice is not None
+        unassigned = await client.patch(f"/admin/legal-requests/{lead_id}", headers=admin_headers, json={"lawyer_id": None})
+        assert unassigned.status_code == 200 and unassigned.json()["lawyer_id"] is None
+        async with database.AsyncSessionLocal() as db:
+            notice = (await db.execute(select(models.Notification).where(
+                models.Notification.user_id == context["lawyer"].id,
+                models.Notification.notification_type == "legal_request_unassigned",
+            ))).scalar_one_or_none()
+            assert notice is not None
+
+
+@pytest.mark.asyncio
+async def test_lawyer_registration_requires_bar_enrollment_number(gallery_context):
+    email = f"new-lawyer-{uuid.uuid4().hex}@example.com"
+    body = {
+        "name": "New Legal Professional", "email": email, "phone": "08000000009",
+        "password": "StrongPass123!", "role": "lawyer", "specializations": ["Property law"],
+    }
+    async with database.AsyncSessionLocal() as db:
+        await db.execute(delete(models.AuthRateLimit).where(models.AuthRateLimit.key.like("public:register:%")))
+        await db.commit()
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        missing = await client.post("/auth/register", json=body)
+        assert missing.status_code == 422
+        body["bar_enrollment_number"] = "NBA-TEST-" + uuid.uuid4().hex[:12]
+        created = await client.post("/auth/register", json=body)
+        assert created.status_code == 201, created.text
+        assert created.json()["bar_enrollment_number"] == body["bar_enrollment_number"].upper()
+        duplicate_body = {**body, "name": "Duplicate Lawyer", "email": f"duplicate-{uuid.uuid4().hex}@example.com", "phone": "08000000011", "bar_enrollment_number": body["bar_enrollment_number"].lower()}
+        duplicate = await client.post("/auth/register", json=duplicate_body)
+        assert duplicate.status_code == 409
+        async with database.AsyncSessionLocal() as db:
+            await db.execute(delete(models.User).where(models.User.id == created.json()["id"]))
+            await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_public_legal_leads_are_rate_limited(gallery_context):
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        responses = []
+        for index in range(6):
+            responses.append(await client.post("/legal-requests/", json={
+                "name": "Rate Limit Test", "phone": f"0800001{index:04d}",
+                "service_type": "Title Verification", "message": "Rate limit integration test",
+            }))
+        assert all(response.status_code == 201 for response in responses[:5])
+        assert responses[5].status_code == 429
+        assert "Retry-After" in responses[5].headers
+    async with database.AsyncSessionLocal() as db:
+        await db.execute(delete(models.Notification).where(models.Notification.notification_type == "legal_request"))
+        await db.execute(delete(models.LegalRequest).where(models.LegalRequest.name == "Rate Limit Test"))
+        await db.execute(delete(models.AuthRateLimit).where(models.AuthRateLimit.key.like("public:legal:%")))
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_api_security_headers_and_credentialed_cors(gallery_context):
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        response = await client.get("/lawyers/", headers={"Origin": "http://localhost:5173"})
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+        assert response.headers["access-control-allow-credentials"] == "true"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        auth = await client.post("/auth/refresh", headers={"Origin": "http://localhost:5173"})
+        assert auth.status_code == 401
+        assert auth.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_agent_property_moderation_and_inspection_lifecycle(gallery_context):
+    context = gallery_context
+    owner_headers = {"Authorization": f"Bearer {context['owner_token']}"}
+    other_headers = {"Authorization": f"Bearer {context['other_token']}"}
+    admin_headers = {"Authorization": f"Bearer {context['admin_token']}"}
+    body = {
+        "title": "Workflow Integration Listing", "description": "A property created in the integration test.",
+        "price": 12500000, "property_type": "rent", "bedrooms": 2, "bathrooms": 1,
+        "neighborhood": "Bodija", "address": "10 Test Avenue, Ibadan, Nigeria",
+    }
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        created = await client.post("/properties/", headers=owner_headers, json=body)
+        assert created.status_code == 201, created.text
+        property_id = created.json()["id"]
+        assert created.json()["agent_id"] == context["owner"].id
+        assert created.json()["status"] == "pending" and created.json()["is_verified"] is False
+        forbidden = await client.patch(f"/properties/{property_id}", headers=other_headers, json={"title": "Hijacked"})
+        assert forbidden.status_code == 403
+        forbidden_moderation = await client.patch(f"/properties/{property_id}", headers=owner_headers, json={"status": "approved"})
+        assert forbidden_moderation.status_code == 403
+        edited = await client.patch(f"/properties/{property_id}", headers=owner_headers, json={"title": "Updated Workflow Listing"})
+        assert edited.status_code == 200 and edited.json()["title"] == "Updated Workflow Listing"
+        approved = await client.patch(f"/properties/{property_id}", headers=admin_headers, json={"status": "approved", "is_verified": True})
+        assert approved.status_code == 200 and approved.json()["status"] == "approved"
+        public_list = await client.get("/properties/")
+        assert property_id in [item["id"] for item in public_list.json()]
+        async with database.AsyncSessionLocal() as db:
+            await db.execute(delete(models.AuthRateLimit).where(models.AuthRateLimit.key.like("public:inspection:%")))
+            await db.commit()
+        inspection = await client.post(f"/properties/{property_id}/inspections", json={
+            "name": "Prospective Tenant", "phone": "08000002222", "email": "tenant@example.com",
+            "preferred_date": "2027-01-10 afternoon", "message": "Please confirm availability.",
+        })
+        assert inspection.status_code == 201, inspection.text
+        inspection_id = inspection.json()["id"]
+        owner_list = await client.get("/agent/inspections/", headers=owner_headers)
+        other_list = await client.get("/agent/inspections/", headers=other_headers)
+        assert inspection_id in [item["id"] for item in owner_list.json()]
+        assert other_list.json() == []
+        denied = await client.patch(f"/inspections/{inspection_id}", headers=other_headers, json={"status": "confirmed"})
+        assert denied.status_code == 403
+        confirmed = await client.patch(f"/inspections/{inspection_id}", headers=owner_headers, json={"status": "confirmed"})
+        assert confirmed.status_code == 200 and confirmed.json()["status"] == "confirmed"
+        completed = await client.patch(f"/inspections/{inspection_id}", headers=owner_headers, json={"status": "completed"})
+        assert completed.status_code == 200 and completed.json()["status"] == "completed"
+        closed = await client.patch(f"/inspections/{inspection_id}", headers=owner_headers, json={"status": "cancelled"})
+        assert closed.status_code == 409
+        admin_update = await client.patch(f"/inspections/{inspection_id}", headers=admin_headers, json={"status": "cancelled"})
+        assert admin_update.status_code == 200
+        async with database.AsyncSessionLocal() as db:
+            notice = (await db.execute(select(models.Notification).where(
+                models.Notification.user_id == context["owner"].id,
+                models.Notification.notification_type == "inspection_status",
+            ))).scalar_one_or_none()
+            assert notice is not None
+        denied_delete = await client.delete(f"/properties/{property_id}", headers=other_headers)
+        assert denied_delete.status_code == 403
+        deleted = await client.delete(f"/properties/{property_id}", headers=owner_headers)
+        assert deleted.status_code == 204
+        missing_public = await client.get(f"/properties/{property_id}")
+        assert missing_public.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_health_liveness_and_readiness(gallery_context):
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        live = await client.get("/health/live")
+        ready = await client.get("/health/ready")
+        assert live.status_code == 200 and live.json() == {"status": "ok"}
+        assert ready.status_code == 200 and ready.json() == {"status": "ready"}

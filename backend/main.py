@@ -133,6 +133,25 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Trust Estate MVP API", lifespan=lifespan)
 
+
+@app.get("/health/live", tags=["health"])
+async def liveness_check():
+    return {"status": "alive"}
+
+
+@app.get("/health/ready", tags=["health"])
+async def readiness_check():
+    try:
+        async with database.engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except Exception:
+        logger.exception("Database readiness check failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service temporarily unavailable",
+        )
+    return {"status": "ready"}
+
 # CORS configuration for cross-origin frontend communication with credentials
 allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173")
 allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]

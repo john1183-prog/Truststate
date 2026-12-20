@@ -203,7 +203,6 @@ export interface LawyerSummary {
   phone: string;
   specializations?: string[];
   years_of_experience?: number;
-  bar_enrollment_number?: string;
   is_verified: boolean;
 }
 

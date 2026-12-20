@@ -31,17 +31,17 @@ export const HomePage: React.FC = () => {
     setFilters((prev) => ({ ...prev, property_type: typeInput || undefined }));
   }, [typeInput]);
 
-  const fetchProperties = useCallback(async () => {
+  const fetchProperties = useCallback(async (searchFilters: PropertyFilters = filters) => {
     try {
       setLoading(true);
       const params: Record<string, string | number | boolean> = {};
-      if (filters.neighborhood) params.neighborhood = filters.neighborhood;
-      if (filters.property_type) params.property_type = filters.property_type;
-      if (filters.min_price !== undefined) params.min_price = filters.min_price;
-      if (filters.max_price !== undefined) params.max_price = filters.max_price;
-      if (filters.bedrooms !== undefined) params.bedrooms = filters.bedrooms;
-      if (filters.verified_only) params.verified_only = true;
-      if (filters.sort) params.sort = filters.sort;
+      if (searchFilters.neighborhood) params.neighborhood = searchFilters.neighborhood;
+      if (searchFilters.property_type) params.property_type = searchFilters.property_type;
+      if (searchFilters.min_price !== undefined) params.min_price = searchFilters.min_price;
+      if (searchFilters.max_price !== undefined) params.max_price = searchFilters.max_price;
+      if (searchFilters.bedrooms !== undefined) params.bedrooms = searchFilters.bedrooms;
+      if (searchFilters.verified_only) params.verified_only = true;
+      if (searchFilters.sort) params.sort = searchFilters.sort;
 
       const response = await api.get<PropertyRead[]>('/properties/', { params });
       setProperties(response.data);
@@ -115,7 +115,7 @@ export const HomePage: React.FC = () => {
             </select>
 
             <button
-              onClick={fetchProperties}
+              onClick={() => fetchProperties({ ...filters, neighborhood: neighborhoodInput || undefined, property_type: typeInput || undefined })}
               className="bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black px-8 py-3 rounded-xl transition-colors text-sm"
             >
               Search

@@ -199,7 +199,6 @@ class InspectionRequestRead(InspectionRequestBase):
 class LawyerSummary(BaseModel):
     id: int
     name: str
-    email: EmailStr
     phone: str
     specializations: Optional[List[str]] = None
     bio: Optional[str] = None

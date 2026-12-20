@@ -128,10 +128,10 @@ export const HomePage: React.FC = () => {
       <section className="bg-white border-b border-gray-100 py-4 px-4">
         <div className="max-w-6xl mx-auto flex flex-wrap justify-center gap-x-8 gap-y-2 text-sm text-gray-500 font-medium">
           {[
-            'Verified listings only',
-            'Verified agent identities',
+            'Admin-reviewed property listings',
+            'Agent identity checks',
             'Direct WhatsApp & phone contact',
-            'No hidden fees',
+            'Clear enquiry paths',
           ].map((t) => (
             <div key={t} className="flex items-center gap-1.5">
               <CheckCircle size={14} className="text-[#C9A84C]" />
@@ -151,7 +151,7 @@ export const HomePage: React.FC = () => {
                 <Clock size={20} className="text-[#C9A84C]" />
                 <h2 className="text-xl font-black text-[#0A0A0A]">Recently Added</h2>
               </div>
-              <span className="text-xs font-bold text-[#C9A84C] uppercase tracking-wider">New this week</span>
+              <span className="text-xs font-bold text-[#C9A84C] uppercase tracking-wider">Latest additions</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {recentlyAdded.map((p) => (
@@ -161,14 +161,14 @@ export const HomePage: React.FC = () => {
           </section>
         )}
 
-        {/* ── All Verified Listings ─────────────────────────────────────── */}
+        {/* ── All Admin-reviewed Listings ─────────────────────────────────────── */}
         <section className="space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles size={20} className="text-[#C9A84C]" />
               <div>
                 <h2 className="text-xl font-black text-[#0A0A0A]">
-                  {hasActiveFilters ? 'Search Results' : 'Verified Properties'}
+                  {hasActiveFilters ? 'Search Results' : 'Admin-reviewed Properties'}
                 </h2>
                 {!loading && (
                   <p className="text-gray-400 text-sm mt-0.5">

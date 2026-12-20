@@ -5,6 +5,7 @@ import { PropertyFilters } from '../types';
 interface FilterBarProps {
   filters: PropertyFilters;
   onChange: (filters: PropertyFilters) => void;
+  onClearAll: () => void;
 }
 
 const PRICE_PRESETS = [
@@ -15,23 +16,14 @@ const PRICE_PRESETS = [
   { label: 'Over ₦20M', min: 20_000_000, max: undefined },
 ];
 
-export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange }) => {
+export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onClearAll }) => {
   const activeCount = [
+    filters.neighborhood,
+    filters.property_type,
     filters.min_price !== undefined || filters.max_price !== undefined,
     filters.bedrooms !== undefined,
     filters.verified_only,
   ].filter(Boolean).length;
-
-  const clearAll = () => {
-    onChange({
-      ...filters,
-      min_price: undefined,
-      max_price: undefined,
-      bedrooms: undefined,
-      verified_only: false,
-      sort: 'newest',
-    });
-  };
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex flex-wrap items-center gap-3">
@@ -83,6 +75,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange }) => {
 
       {/* Verified only toggle */}
       <button
+        type="button"
+        aria-pressed={!!filters.verified_only}
         onClick={() => onChange({ ...filters, verified_only: !filters.verified_only })}
         className={`text-sm px-3 py-2 rounded-lg border font-semibold transition-colors ${
           filters.verified_only
@@ -95,7 +89,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange }) => {
 
       {activeCount > 0 && (
         <button
-          onClick={clearAll}
+          type="button"
+          onClick={onClearAll}
           className="flex items-center gap-1 text-xs font-semibold text-gray-400 hover:text-[#C9A84C] ml-auto"
         >
           <X size={13} />

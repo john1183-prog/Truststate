@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { ProtectedRoute } from './auth/ProtectedRoute';
@@ -16,36 +16,40 @@ import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SavedPropertiesProvider } from './hooks/useSavedProperties';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
-import { LogIn, LogOut, LayoutDashboard, ShieldCheck, Heart } from 'lucide-react';
+import { LogIn, LogOut, LayoutDashboard, ShieldCheck, Heart, Menu, X } from 'lucide-react';
 
 const AppNavbar: React.FC = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleSignOut = async () => {
     await logout();
+    setMobileMenuOpen(false);
   };
 
   return (
     <header className="bg-[#0A0A0A] sticky top-0 z-30 shadow-lg">
-      <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-7xl mx-auto px-4 min-h-16 flex items-center justify-between gap-3 flex-wrap">
         {/* Wordmark */}
-        <Link to="/" className="text-xl font-black tracking-tighter text-white shrink-0">
+        <Link to="/" onClick={() => setMobileMenuOpen(false)} onClick={() => setMobileMenuOpen(false)} className="text-xl font-black tracking-tighter text-white shrink-0">
           TRUST<span className="text-[#C9A84C]">ESTATE</span>
         </Link>
 
+        <button type="button" className="sm:hidden inline-flex items-center justify-center rounded-lg border border-white/20 p-2 text-white" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={mobileMenuOpen} aria-controls="primary-navigation" onClick={() => setMobileMenuOpen((open) => !open)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>
+
         {/* Nav links */}
-        <nav className="flex items-center gap-2 sm:gap-4">
+        <nav id="primary-navigation" className={`${mobileMenuOpen ? 'flex' : 'hidden'} w-full pb-3 flex-col items-stretch gap-2 sm:flex sm:w-auto sm:pb-0 sm:flex-row sm:items-center sm:gap-2 md:gap-4`}>
           <Link
             to="/"
-            className="text-sm font-medium text-white/70 hover:text-white transition-colors hidden sm:block"
+            className="text-sm font-medium text-white/70 hover:text-white transition-colors px-2 py-2"
           >
             Browse
           </Link>
-          <Link to="/saved" className="inline-flex items-center gap-1.5 text-sm font-medium text-white/70 hover:text-[#C9A84C] transition-colors">
+          <Link to="/saved" onClick={() => setMobileMenuOpen(false)} className="inline-flex items-center gap-1.5 text-sm font-medium text-white/70 hover:text-[#C9A84C] transition-colors">
             <Heart size={15} /> Saved
           </Link>
           <Link
-            to="/legal"
+            to="/legal" onClick={() => setMobileMenuOpen(false)}
             className="text-sm font-medium text-white/70 hover:text-[#C9A84C] transition-colors"
           >
             Legal Services
@@ -55,7 +59,7 @@ const AppNavbar: React.FC = () => {
             <>
               {user.role === RoleEnum.agent && (
                 <Link
-                  to="/agent"
+                  to="/agent" onClick={() => setMobileMenuOpen(false)}
                   className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold bg-[#C9A84C] hover:bg-[#b8963e] text-black px-3 sm:px-4 py-2 rounded-lg transition-colors"
                 >
                   <LayoutDashboard size={15} />
@@ -64,14 +68,14 @@ const AppNavbar: React.FC = () => {
               )}
 
               {user.role === RoleEnum.lawyer && (
-                <Link to="/lawyer" className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold bg-[#C9A84C] hover:bg-[#b8963e] text-black px-3 sm:px-4 py-2 rounded-lg transition-colors">
+                <Link to="/lawyer" onClick={() => setMobileMenuOpen(false)} className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold bg-[#C9A84C] hover:bg-[#b8963e] text-black px-3 sm:px-4 py-2 rounded-lg transition-colors">
                   <LayoutDashboard size={15} /><span>Legal Workspace</span>
                 </Link>
               )}
 
               {user.role === RoleEnum.admin && (
                 <Link
-                  to="/admin"
+                  to="/admin" onClick={() => setMobileMenuOpen(false)}
                   className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold bg-[#C9A84C] hover:bg-[#b8963e] text-black px-3 sm:px-4 py-2 rounded-lg transition-colors"
                 >
                   <ShieldCheck size={15} />
@@ -106,11 +110,11 @@ const AppNavbar: React.FC = () => {
                 List Property
               </Link>
               {!isLoading && (
-                <Link to="/register" className="text-xs sm:text-sm font-bold text-[#C9A84C] hover:text-white px-2 py-2">Join</Link>
+                <Link to="/register" onClick={() => setMobileMenuOpen(false)} className="text-xs sm:text-sm font-bold text-[#C9A84C] hover:text-white px-2 py-2">Join</Link>
               )}
               {!isLoading && (
                 <Link
-                  to="/login"
+                  to="/login" onClick={() => setMobileMenuOpen(false)}
                   className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white/80 hover:text-[#C9A84C] border border-white/15 hover:border-[#C9A84C]/50 px-3 py-1.5 rounded-lg transition-colors"
                 >
                   <LogIn size={15} />

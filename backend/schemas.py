@@ -55,6 +55,35 @@ class UserRead(UserBase):
 
     model_config = ConfigDict(from_attributes=True)
 
+# Public-facing user projections deliberately exclude account email and internal state.
+class AgentPublicRead(BaseModel):
+    id: int
+    name: str
+    phone: str
+    is_verified: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LawyerPublicRead(BaseModel):
+    id: int
+    name: str
+    phone: str
+    specializations: Optional[List[str]] = None
+    bio: Optional[str] = None
+    years_of_experience: Optional[int] = None
+    bar_enrollment_number: Optional[str] = None
+    is_verified: bool
+
+    @field_validator("specializations", mode="before")
+    @classmethod
+    def parse_specializations(cls, v):
+        if isinstance(v, str):
+            return [s.strip() for s in v.split(",") if s.strip()]
+        return v
+
+    model_config = ConfigDict(from_attributes=True)
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -128,7 +157,7 @@ class PropertyRead(PropertyBase):
     status: PropertyStatusEnum
     views: int = 0
     created_at: datetime
-    agent: UserRead
+    agent: AgentPublicRead
     images: List[PropertyImageRead] = []
 
     model_config = ConfigDict(from_attributes=True)

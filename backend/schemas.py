@@ -72,7 +72,6 @@ class LawyerPublicRead(BaseModel):
     specializations: Optional[List[str]] = None
     bio: Optional[str] = None
     years_of_experience: Optional[int] = None
-    bar_enrollment_number: Optional[str] = None
     is_verified: bool
 
     @field_validator("specializations", mode="before")
@@ -203,7 +202,6 @@ class LawyerSummary(BaseModel):
     specializations: Optional[List[str]] = None
     bio: Optional[str] = None
     years_of_experience: Optional[int] = None
-    bar_enrollment_number: Optional[str] = None
     is_verified: bool
 
     @field_validator("specializations", mode="before")

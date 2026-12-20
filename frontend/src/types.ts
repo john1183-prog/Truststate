@@ -199,7 +199,7 @@ export type LegalServiceType = typeof LEGAL_SERVICES[number];
 export interface LawyerSummary {
   id: number;
   name: string;
-  email: string;
+  email?: string;
   phone: string;
   specializations?: string[];
   years_of_experience?: number;

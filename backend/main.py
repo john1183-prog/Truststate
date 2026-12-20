@@ -838,7 +838,7 @@ async def update_inspection_request(
 
 # --- Legal Services Routes ---
 
-@app.get("/lawyers/", response_model=List[schemas.UserRead])
+@app.get("/lawyers/", response_model=List[schemas.LawyerPublicRead])
 async def list_lawyers(
     specialization: Optional[str] = Query(None, description="Filter by specialization tag"),
     db: AsyncSession = Depends(database.get_db),

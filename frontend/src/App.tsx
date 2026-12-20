@@ -31,7 +31,7 @@ const AppNavbar: React.FC = () => {
     <header className="bg-[#0A0A0A] sticky top-0 z-30 shadow-lg">
       <div className="max-w-7xl mx-auto px-4 min-h-16 flex items-center justify-between gap-3 flex-wrap">
         {/* Wordmark */}
-        <Link to="/" onClick={() => setMobileMenuOpen(false)} onClick={() => setMobileMenuOpen(false)} className="text-xl font-black tracking-tighter text-white shrink-0">
+        <Link to="/" onClick={() => setMobileMenuOpen(false)} className="text-xl font-black tracking-tighter text-white shrink-0">
           TRUST<span className="text-[#C9A84C]">ESTATE</span>
         </Link>
 
@@ -41,6 +41,7 @@ const AppNavbar: React.FC = () => {
         <nav id="primary-navigation" className={`${mobileMenuOpen ? 'flex' : 'hidden'} w-full pb-3 flex-col items-stretch gap-2 sm:flex sm:w-auto sm:pb-0 sm:flex-row sm:items-center sm:gap-2 md:gap-4`}>
           <Link
             to="/"
+            onClick={() => setMobileMenuOpen(false)}
             className="text-sm font-medium text-white/70 hover:text-white transition-colors px-2 py-2"
           >
             Browse
@@ -105,6 +106,7 @@ const AppNavbar: React.FC = () => {
             <>
               <Link
                 to="/agent"
+                onClick={() => setMobileMenuOpen(false)}
                 className="text-xs sm:text-sm font-bold bg-[#C9A84C] hover:bg-[#b8963e] text-black px-3 sm:px-4 py-2 rounded-lg transition-colors"
               >
                 List Property
@@ -172,7 +174,7 @@ export const App: React.FC = () => {
 
           {/* ── Footer ─────────────────────────────────────────────────── */}
           <footer className="bg-[#0A0A0A] text-white/40 text-xs text-center py-6 px-4">
-            © {new Date().getFullYear()} TrustEstate — Verified property discovery for Nigeria.
+            © {new Date().getFullYear()} TrustEstate — Admin-reviewed property discovery for Nigeria.
             Always verify agent identity before making any payments.
             {' · '}
             <Link to="/legal" className="hover:text-white/70 transition-colors">Legal Services</Link>

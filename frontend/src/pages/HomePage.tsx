@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
 import { PropertyRead, PropertyTypeEnum, PropertyFilters } from '../types';
@@ -11,6 +11,7 @@ export const HomePage: React.FC = () => {
   const [recentlyAdded, setRecentlyAdded] = useState<PropertyRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const latestRequest = useRef(0);
 
   // Hero search inputs (kept separate from filters so typing doesn't spam requests until debounced)
   const [neighborhoodInput, setNeighborhoodInput] = useState('');
@@ -32,6 +33,7 @@ export const HomePage: React.FC = () => {
   }, [typeInput]);
 
   const fetchProperties = useCallback(async (searchFilters: PropertyFilters = filters) => {
+    const requestId = ++latestRequest.current;
     try {
       setLoading(true);
       const params: Record<string, string | number | boolean> = {};
@@ -44,12 +46,14 @@ export const HomePage: React.FC = () => {
       if (searchFilters.sort) params.sort = searchFilters.sort;
 
       const response = await api.get<PropertyRead[]>('/properties/', { params });
-      setProperties(response.data);
-      setError(null);
+      if (requestId === latestRequest.current) {
+        setProperties(response.data);
+        setError(null);
+      }
     } catch {
-      setError('Failed to load properties. Please try again later.');
+      if (requestId === latestRequest.current) setError('Failed to load properties. Please try again later.');
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, [filters]);
 
@@ -65,7 +69,7 @@ export const HomePage: React.FC = () => {
   }, []);
 
   const hasActiveFilters =
-    !!filters.neighborhood || !!filters.property_type ||
+    !!neighborhoodInput || !!typeInput || !!filters.neighborhood || !!filters.property_type ||
     filters.min_price !== undefined || filters.max_price !== undefined ||
     filters.bedrooms !== undefined || filters.verified_only;
 
@@ -91,7 +95,13 @@ export const HomePage: React.FC = () => {
           </p>
 
           {/* Search bar */}
-          <div className="bg-white rounded-2xl p-2 flex flex-col md:flex-row max-w-4xl mx-auto shadow-2xl gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              fetchProperties({ ...filters, neighborhood: neighborhoodInput || undefined, property_type: typeInput || undefined });
+            }}
+            className="bg-white rounded-2xl p-2 flex flex-col md:flex-row max-w-4xl mx-auto shadow-2xl gap-2"
+          >
             <div className="flex-1 relative flex items-center">
               <Search className="absolute left-4 text-gray-400" size={18} />
               <input
@@ -115,12 +125,12 @@ export const HomePage: React.FC = () => {
             </select>
 
             <button
-              onClick={() => fetchProperties({ ...filters, neighborhood: neighborhoodInput || undefined, property_type: typeInput || undefined })}
+              type="submit"
               className="bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black px-8 py-3 rounded-xl transition-colors text-sm"
             >
               Search
             </button>
-          </div>
+          </form>
         </div>
       </section>
 
@@ -179,7 +189,15 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          <FilterBar filters={filters} onChange={setFilters} />
+          <FilterBar
+            filters={filters}
+            onChange={setFilters}
+            onClearAll={() => {
+              setNeighborhoodInput('');
+              setTypeInput('');
+              setFilters({ sort: 'newest' });
+            }}
+          />
 
           {loading ? (
             <div className="flex justify-center items-center py-20">

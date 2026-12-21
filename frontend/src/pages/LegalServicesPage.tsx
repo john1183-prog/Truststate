@@ -96,7 +96,7 @@ export const LegalServicesPage: React.FC = () => {
           {selectedCategory !== 'all' && (
             <button
               onClick={() => setSelectedCategory('all')}
-              className="text-xs font-bold text-[#C9A84C] hover:underline"
+              className="text-xs font-bold text-[#8A6B1F] hover:underline"
             >
               Show All Specializations
             </button>
@@ -155,7 +155,7 @@ export const LegalServicesPage: React.FC = () => {
           </div>
         ) : lawyers.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center border border-gray-200 shadow-sm max-w-lg mx-auto my-8">
-            <div className="w-16 h-16 rounded-full bg-[#C9A84C]/10 text-[#C9A84C] flex items-center justify-center mx-auto mb-4">
+            <div className="w-16 h-16 rounded-full bg-[#C9A84C]/10 text-[#8A6B1F] flex items-center justify-center mx-auto mb-4">
               <Scale size={32} />
             </div>
             <h3 className="text-lg font-black text-[#0A0A0A] mb-1">No Lawyers Found</h3>
@@ -208,7 +208,7 @@ export const LegalServicesPage: React.FC = () => {
                         </h3>
                         {lawyer.is_verified && (
                           <span
-                            className="inline-flex items-center gap-1 text-[#C9A84C] text-xs font-bold"
+                            className="inline-flex items-center gap-1 text-[#8A6B1F] text-xs font-bold"
                             title="Professional enrollment checked by Trust Estate"
                           >
                             <ShieldCheck size={15} />

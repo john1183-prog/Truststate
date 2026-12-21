@@ -146,7 +146,7 @@ export const LoginPage: React.FC = () => {
             <Lock size={26} />
           </div>
 
-          <span className="inline-block text-xs font-black uppercase tracking-widest text-[#C9A84C] mb-1">
+          <span className="inline-block text-xs font-black uppercase tracking-widest text-[#806018] mb-1">
             Trust Estate Portal
           </span>
           <h1 className="text-2xl font-black text-[#0A0A0A] tracking-tight">

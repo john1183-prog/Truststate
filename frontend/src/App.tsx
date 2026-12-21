@@ -29,7 +29,7 @@ const AppNavbar: React.FC = () => {
 
   return (
     <header className="bg-[#101114] sticky top-0 z-40 border-b border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.16)]">
-      <div className="max-w-7xl mx-auto px-4 min-h-[4.5rem] flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-4 min-h-[4.5rem] flex flex-wrap items-center justify-between gap-4">
         {/* Wordmark */}
         <Link to="/" onClick={() => setMobileMenuOpen(false)} className="text-[1.3rem] font-black tracking-[-0.07em] text-white shrink-0 py-2">
           TRUST<span className="text-[#C9A84C]">ESTATE</span>

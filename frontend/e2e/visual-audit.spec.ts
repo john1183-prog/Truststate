@@ -39,6 +39,7 @@ test.describe('responsive visual smoke checks', () => {
     await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await page.getByRole('button', { name: 'Sign Out' }).click();
     await page.goto('/login');
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.locator('#login-email').fill(process.env.E2E_ADMIN_EMAIL!);
     await page.locator('#login-password').fill(process.env.E2E_ADMIN_PASSWORD!);
     await page.getByRole('button', { name: 'Sign In' }).click();

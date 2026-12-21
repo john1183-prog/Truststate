@@ -157,8 +157,8 @@ export const AdminDashboard: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F8F6F1] flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className="md:w-64 bg-[#0A0A0A] shrink-0">
-        <div className="p-6 border-b border-white/10">
+      <aside className="md:w-64 md:min-h-[calc(100vh-4.5rem)] bg-gradient-to-b from-[#101114] to-[#1A1B1F] shrink-0 shadow-[8px_0_30px_rgba(16,17,20,0.08)]">
+        <div className="p-6 border-b border-white/10 bg-white/[0.025]">
           <h2 className="text-lg font-black text-white">Admin Console</h2>
           <p className="text-xs text-white/40 mt-0.5">Trust Estate</p>
         </div>
@@ -214,7 +214,7 @@ export const AdminDashboard: React.FC = () => {
       {/* Main content wrapper with Top Bar */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header Bar */}
-        <header className="bg-white border-b border-gray-100 px-5 md:px-8 py-3.5 flex items-center justify-between sticky top-0 z-20 shadow-xs">
+        <header className="bg-white/95 backdrop-blur-md border-b border-[#E9E7E0] px-5 md:px-8 py-4 flex items-center justify-between sticky top-0 z-20 shadow-[0_4px_18px_rgba(16,17,20,0.035)]">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Admin</span>
             <span className="text-gray-300">/</span>
@@ -238,7 +238,7 @@ export const AdminDashboard: React.FC = () => {
         </header>
 
         {/* Main content */}
-        <main className="flex-1 p-5 md:p-8 overflow-x-hidden">
+        <main className="flex-1 p-4 sm:p-6 md:p-9 overflow-x-hidden bg-[#F7F6F2]">
           {activeTab === 'listings' && <ListingsPanel />}
           {activeTab === 'agents' && <AgentsPanel />}
           {activeTab === 'lawyers' && <LawyersPanel />}

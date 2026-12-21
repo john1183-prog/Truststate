@@ -36,8 +36,8 @@ export const RegisterPage: React.FC = () => {
     } finally { setLoading(false); }
   };
 
-  return <div className="flex-1 flex items-center justify-center py-10 px-4 bg-[#F8F6F1]">
-    <div className="w-full max-w-xl bg-white rounded-2xl border border-gray-100 p-6 sm:p-8 shadow-sm">
+  return <div className="flex-1 flex items-center justify-center py-12 px-4 bg-gradient-to-br from-[#F8F6F1] via-[#F5F1E7] to-[#EEE9DC]">
+    <div className="w-full max-w-xl bg-white rounded-[1.75rem] border border-white p-7 sm:p-9 shadow-[0_24px_80px_rgba(16,17,20,0.11)]">
       {created ? <div className="text-center py-6">
         <CheckCircle size={48} className="text-emerald-600 mx-auto mb-4" />
         <h1 className="text-2xl font-black text-[#0A0A0A]">Application received</h1>
@@ -62,11 +62,11 @@ export const RegisterPage: React.FC = () => {
           {form.role === RoleEnum.lawyer && <div className="space-y-4 border-t border-gray-100 pt-4">
             <p className="text-sm font-bold text-[#0A0A0A]">Professional profile</p>
             <div><label className={label} htmlFor="specializations">Specializations</label><input id="specializations" value={specializations} onChange={(e) => setSpecializations(e.target.value)} className={input} placeholder="Property law, conveyancing, land registration" /><p className="text-xs text-gray-400 mt-1">Separate areas of practice with commas.</p></div>
-            <div><label className={label} htmlFor="bar-number">Nigerian Bar enrollment number</label><input id="bar-number" required maxLength={80} value={barNumber} onChange={(e) => setBarNumber(e.target.value)} className={input} autoComplete="off" /><p className="text-xs text-gray-400 mt-1">Required for administrator verification. Your public profile will display this professional identifier.</p></div>
+            <div><label className={label} htmlFor="bar-number">Nigerian Bar enrollment number</label><input id="bar-number" required maxLength={80} value={barNumber} onChange={(e) => setBarNumber(e.target.value)} className={input} autoComplete="off" /><p className="text-xs text-gray-400 mt-1">Used only by administrators to review your application. It is not shown on your public profile.</p></div>
             <div><label className={label} htmlFor="experience">Years of experience</label><input id="experience" type="number" min="0" max="70" value={experience} onChange={(e) => setExperience(e.target.value)} className={input} /></div>
             <div><label className={label} htmlFor="bio">Professional biography</label><textarea id="bio" value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={1200} className={input} placeholder="Briefly describe your property law experience." /></div>
           </div>}
-          <button type="submit" disabled={loading} className="w-full min-h-12 bg-[#C9A84C] hover:bg-[#b8963e] disabled:opacity-60 text-black font-black rounded-xl">{loading ? 'Creating account...' : 'Create Account'}</button>
+          <button type="submit" disabled={loading} className="w-full min-h-12 bg-[#C9A84C] hover:bg-[#D8B85F] disabled:opacity-60 text-[#17130A] font-extrabold rounded-xl transition-all hover:-translate-y-0.5 hover:shadow-lg">{loading ? 'Creating account...' : 'Create Account'}</button>
         </form>
         <p className="text-center text-sm text-gray-500 mt-5">Already registered? <Link to="/login" className="font-bold text-[#0A0A0A] hover:text-[#b8963e]">Sign in</Link></p>
       </>}

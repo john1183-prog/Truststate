@@ -55,25 +55,26 @@ export const LegalServicesPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F8F6F1] pb-16">
       {/* ── Hero Banner (Black & Gold) ─────────────────────────────────── */}
-      <section className="bg-[#0A0A0A] text-white py-12 px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto">
+      <section className="bg-[#101114] text-white py-16 md:py-20 px-4 sm:px-6 relative overflow-hidden">
+        <div aria-hidden="true" className="absolute -right-32 -top-40 w-[34rem] h-[34rem] rounded-full blur-3xl opacity-15" style={{ background: "radial-gradient(circle, #C9A84C 0%, transparent 68%)" }} />
+        <div className="max-w-6xl mx-auto relative z-10">
           <div className="inline-flex items-center gap-2 bg-[#C9A84C]/15 border border-[#C9A84C]/30 text-[#C9A84C] text-xs font-bold px-3 py-1.5 rounded-full mb-4 uppercase tracking-wider">
             <Scale size={14} />
-            Verified Legal Services & Title Review
+            Administrator-verified legal professionals
           </div>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight leading-tight max-w-3xl">
+          <h1 className="text-3xl sm:text-4xl md:text-6xl font-black tracking-[-0.05em] leading-[1.08] max-w-3xl">
             Protect your property transaction with vetted Nigerian legal counsel.
           </h1>
           <p className="text-white/70 text-sm sm:text-base mt-4 max-w-2xl leading-relaxed">
-            Avoid land disputes, defective titles, and fraudulent deeds. Connect with registered property
-            lawyers for title search, due diligence, and governor's consent perfection.
+            Connect with administrator-verified property
+            lawyers for title searches, due diligence, and document review. Your lawyer can advise on the checks required for your transaction.
           </p>
 
           {/* Quick General Inquiry CTA */}
           <div className="mt-8 flex flex-wrap gap-3">
             <button
               onClick={() => handleOpenModal(null, 'Title Verification')}
-              className="bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black px-6 py-3.5 rounded-xl text-sm transition-colors shadow-lg flex items-center gap-2"
+              className="bg-[#C9A84C] hover:bg-[#D8B85F] text-[#17130A] font-extrabold px-6 py-3.5 rounded-xl text-sm transition-all hover:-translate-y-0.5 shadow-lg flex items-center gap-2"
             >
               <FileCheck2 size={18} />
               Request General Title Due Diligence
@@ -86,6 +87,7 @@ export const LegalServicesPage: React.FC = () => {
               Request Deed / Contract Review
             </button>
           </div>
+          <p className="mt-5 text-xs text-white/55 max-w-2xl leading-relaxed">Trust Estate connects you with legal professionals. It does not independently certify property titles or replace searches and due diligence by your appointed lawyer.</p>
         </div>
       </section>
 

@@ -139,14 +139,14 @@ export const LoginPage: React.FC = () => {
   const labelClass = 'block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5 text-left';
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center py-12 sm:py-20 px-4 bg-[#F8F6F1]">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8">
+    <div className="flex-1 flex flex-col items-center justify-center py-12 sm:py-20 px-4 bg-gradient-to-br from-[#F8F6F1] via-[#F5F1E7] to-[#EEE9DC]">
+      <div className="max-w-md w-full bg-white rounded-[1.75rem] shadow-[0_24px_80px_rgba(16,17,20,0.11)] border border-white p-7 sm:p-9">
         <div className="text-center mb-6">
           <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-[#0A0A0A] text-[#C9A84C] flex items-center justify-center shadow-xs">
             <Lock size={26} />
           </div>
 
-          <span className="inline-block text-xs font-black uppercase tracking-widest text-[#C9A84C] mb-1">
+          <span className="inline-block text-xs font-black uppercase tracking-widest text-[#806018] mb-1">
             Trust Estate Portal
           </span>
           <h1 className="text-2xl font-black text-[#0A0A0A] tracking-tight">
@@ -209,7 +209,7 @@ export const LoginPage: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black py-3.5 px-6 rounded-xl text-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-2 shadow-xs"
+              className="w-full bg-[#C9A84C] hover:bg-[#D8B85F] text-[#17130A] font-extrabold py-3.5 px-6 rounded-xl text-sm transition-all hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-60 flex items-center justify-center gap-2 shadow-sm"
             >
               {submitting ? (
                 <>

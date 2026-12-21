@@ -161,7 +161,7 @@ export const HomePage: React.FC = () => {
                 <Clock size={20} className="text-[#C9A84C]" />
                 <h2 className="text-xl font-black text-[#0A0A0A]">Recently Added</h2>
               </div>
-              <span className="text-xs font-bold text-[#C9A84C] uppercase tracking-wider">Latest additions</span>
+              <span className="text-xs font-bold text-[#8A6B1F] uppercase tracking-wider">Latest additions</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {recentlyAdded.map((p) => (

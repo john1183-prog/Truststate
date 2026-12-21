@@ -66,8 +66,8 @@ export const LegalServicesPage: React.FC = () => {
             Protect your property transaction with vetted Nigerian legal counsel.
           </h1>
           <p className="text-white/70 text-sm sm:text-base mt-4 max-w-2xl leading-relaxed">
-            Avoid land disputes, defective titles, and fraudulent deeds. Connect with administrator-verified property
-            lawyers for title search, due diligence, and governor's consent perfection.
+            Connect with administrator-verified property
+            lawyers for title searches, due diligence, and document review. Your lawyer can advise on the checks required for your transaction.
           </p>
 
           {/* Quick General Inquiry CTA */}
@@ -87,6 +87,7 @@ export const LegalServicesPage: React.FC = () => {
               Request Deed / Contract Review
             </button>
           </div>
+          <p className="mt-5 text-xs text-white/55 max-w-2xl leading-relaxed">Trust Estate connects you with legal professionals. It does not independently certify property titles or replace searches and due diligence by your appointed lawyer.</p>
         </div>
       </section>
 

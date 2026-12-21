@@ -28,14 +28,14 @@ const AppNavbar: React.FC = () => {
   };
 
   return (
-    <header className="bg-[#0A0A0A] sticky top-0 z-30 shadow-lg">
-      <div className="max-w-7xl mx-auto px-4 min-h-16 flex items-center justify-between gap-3 flex-wrap">
+    <header className="bg-[#101114] sticky top-0 z-40 border-b border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.16)]">
+      <div className="max-w-7xl mx-auto px-4 min-h-[4.5rem] flex items-center justify-between gap-4">
         {/* Wordmark */}
-        <Link to="/" onClick={() => setMobileMenuOpen(false)} className="text-xl font-black tracking-tighter text-white shrink-0">
+        <Link to="/" onClick={() => setMobileMenuOpen(false)} className="text-[1.3rem] font-black tracking-[-0.07em] text-white shrink-0 py-2">
           TRUST<span className="text-[#C9A84C]">ESTATE</span>
         </Link>
 
-        <button type="button" className="sm:hidden inline-flex items-center justify-center rounded-lg border border-white/20 p-2 text-white" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={mobileMenuOpen} aria-controls="primary-navigation" onClick={() => setMobileMenuOpen((open) => !open)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>
+        <button type="button" className="sm:hidden inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 p-2.5 text-white hover:bg-white/10 transition-colors" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={mobileMenuOpen} aria-controls="primary-navigation" onClick={() => setMobileMenuOpen((open) => !open)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>
 
         {/* Nav links */}
         <nav id="primary-navigation" className={`${mobileMenuOpen ? 'flex' : 'hidden'} w-full pb-3 flex-col items-stretch gap-2 sm:flex sm:w-auto sm:pb-0 sm:flex-row sm:items-center sm:gap-2 md:gap-4`}>
@@ -173,7 +173,7 @@ export const App: React.FC = () => {
           </main>
 
           {/* ── Footer ─────────────────────────────────────────────────── */}
-          <footer className="bg-[#0A0A0A] text-white/40 text-xs text-center py-6 px-4">
+          <footer className="bg-[#101114] text-white/55 text-xs text-center leading-relaxed py-7 px-4 border-t border-white/10">
             © {new Date().getFullYear()} TrustEstate — Admin-reviewed property discovery for Nigeria.
             Always verify agent identity before making any payments.
             {' · '}

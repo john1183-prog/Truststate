@@ -65,22 +65,22 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
   const waLink = normalisedAgentPhone ? `https://wa.me/${normalisedAgentPhone}?text=${waMessage}` : null;
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm overflow-hidden flex flex-col border border-gray-100 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300">
+    <div className="group bg-white rounded-[1.35rem] shadow-[0_3px_14px_rgba(16,17,20,0.045)] overflow-hidden flex flex-col border border-[#E9E7E0] hover:shadow-[0_18px_44px_rgba(16,17,20,0.12)] hover:-translate-y-1 transition-all duration-300">
 
       {/* Image slider — clicking image goes to detail page */}
-      <div className="relative h-56 bg-gray-100 group shrink-0">
+      <div className="relative aspect-[1.55/1] bg-[#EEECE6] group/image shrink-0 overflow-hidden">
         <Link to={`/property/${property.id}`} aria-label={`View ${property.title}`} className="block w-full h-full">
         <img
           src={images[currentImageIndex].cloudinary_url}
           alt={property.title}
           loading="lazy"
           decoding="async"
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.035]"
         />
         </Link>
 
         {/* Type badge */}
-        <div className="absolute top-3 left-3 bg-[#C9A84C] text-black text-xs font-black px-2.5 py-1 rounded-full uppercase tracking-wide shadow">
+        <div className="absolute top-3 left-3 bg-[#101114]/90 backdrop-blur-sm text-[#F1D98F] text-[10px] font-extrabold px-3 py-1.5 rounded-full uppercase tracking-[0.12em] shadow-lg">
           {typeLabel(property.property_type)}
         </div>
 
@@ -124,14 +124,14 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
       </div>
 
       {/* Content */}
-      <div className="p-5 flex flex-col flex-grow">
+      <div className="p-5 sm:p-5 flex flex-col flex-grow">
         {/* Title + verified */}
         <div className="flex items-start justify-between gap-2 mb-1">
-          <Link to={`/property/${property.id}`} className="font-black text-[#0A0A0A] leading-snug hover:text-[#C9A84C] transition-colors line-clamp-1">
+          <Link to={`/property/${property.id}`} className="font-extrabold text-[#101114] leading-snug hover:text-[#806018] transition-colors line-clamp-2 min-h-[2.6rem] tracking-[-0.02em]">
             {property.title}
           </Link>
           {property.is_verified && (
-            <div className="flex items-center gap-1 bg-[#FBF5E6] text-[#b8963e] px-2 py-0.5 rounded-full text-xs font-bold border border-[#C9A84C]/30 shrink-0">
+            <div className="flex items-center gap-1 bg-[#FBF5E6] text-[#725414] px-2 py-1 rounded-full text-[10px] font-extrabold border border-[#E8D9AF] shrink-0">
               <CheckCircle size={11} />
               Verified
             </div>
@@ -139,18 +139,18 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
         </div>
 
         {/* Location */}
-        <div className="flex items-center gap-1 text-gray-400 text-xs mb-3">
+        <div className="flex items-center gap-1.5 text-[#747780] text-xs mb-4">
           <MapPin size={12} className="shrink-0 text-[#C9A84C]" />
           <span className="line-clamp-1">{property.address}, {property.neighborhood}</span>
         </div>
 
         {/* Price */}
-        <p className="text-xl font-black text-[#C9A84C] mb-3">
+        <p className="text-[1.35rem] font-black tracking-[-0.035em] text-[#806018] mb-4">
           {formatPrice(property.price, property.property_type)}
         </p>
 
         {/* Beds/baths */}
-        <div className="flex gap-4 text-sm text-gray-500 font-medium pb-4 border-b border-gray-100 mb-4">
+        <div className="flex gap-5 text-xs text-[#62656D] font-semibold pb-4 border-b border-[#EEECE6] mb-4">
           <span className="flex items-center gap-1.5">
             <Bed size={15} className="text-gray-300" />
             {property.bedrooms} Bed{property.bedrooms !== 1 ? 's' : ''}
@@ -168,7 +168,7 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
               href={waLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#1ebe5d] text-white py-2.5 rounded-xl font-bold text-sm transition-colors"
+              className="w-full flex items-center justify-center gap-2 bg-[#168A4A] hover:bg-[#11743E] text-white py-3 rounded-xl font-extrabold text-sm transition-colors shadow-sm"
             >
               {WHATSAPP_ICON}
               WhatsApp
@@ -181,7 +181,7 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
 
           <Link
             to={`/property/${property.id}`}
-            className="w-full flex items-center justify-center gap-2 border-2 border-[#0A0A0A] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-white py-2.5 rounded-xl font-bold text-sm transition-colors"
+            className="w-full flex items-center justify-center gap-2 border border-[#D9D7D0] text-[#101114] hover:border-[#101114] hover:bg-[#101114] hover:text-white py-3 rounded-xl font-extrabold text-sm transition-colors"
           >
             View Details
           </Link>

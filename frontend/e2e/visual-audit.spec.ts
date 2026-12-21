@@ -11,6 +11,9 @@ test.describe('responsive visual smoke checks', () => {
     const desktopWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(desktopWidth).toBeLessThanOrEqual(1440);
     await page.screenshot({ path: 'test-results/visuals/home-desktop.png', fullPage: true });
+    await page.getByRole('link', { name: 'CI Public Listing' }).first().click();
+    await expect(page.getByRole('heading', { name: 'CI Public Listing' })).toBeVisible();
+    await page.screenshot({ path: 'test-results/visuals/property-detail-desktop.png', fullPage: true });
 
     await page.goto('/legal');
     await expect(page.getByRole('heading', { name: /Protect your property transaction/i })).toBeVisible();

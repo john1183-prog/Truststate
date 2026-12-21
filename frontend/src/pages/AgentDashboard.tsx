@@ -177,8 +177,8 @@ export const AgentDashboard: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F8F6F1] flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className="md:w-64 bg-[#0A0A0A] shrink-0">
-        <div className="p-6 border-b border-white/10">
+      <aside className="md:w-64 md:min-h-[calc(100vh-4.5rem)] bg-gradient-to-b from-[#101114] to-[#1A1B1F] shrink-0 shadow-[8px_0_30px_rgba(16,17,20,0.08)]">
+        <div className="p-6 border-b border-white/10 bg-white/[0.025]">
           <h2 className="text-lg font-black text-white">Agent Portal</h2>
           <p className="text-xs text-white/40 mt-0.5">Trust Estate</p>
         </div>
@@ -230,7 +230,7 @@ export const AgentDashboard: React.FC = () => {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-5 md:p-8">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-9 bg-[#F7F6F2]">
 
         {activeTab === 'upload' && (
           <div className="max-w-3xl mx-auto bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-gray-100">

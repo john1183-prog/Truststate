@@ -13,6 +13,14 @@ frontend/dist/
 .env
 .env.local
 !.env.example
+!frontend/.env.example
 
 # OS
 .DS_Store
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
+frontend/playwright/.cache/
+frontend/e2e/node_modules/
+frontend/e2e/test-results/

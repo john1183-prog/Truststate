@@ -50,22 +50,34 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
   };
 
   const agentPhone = property.agent?.phone;
+  const normaliseNigerianPhone = (value: string) => {
+    const digits = value.replace(/\D/g, '');
+    if (digits.startsWith('234')) return digits;
+    if (digits.startsWith('0')) return '234' + digits.slice(1);
+    if (digits.length === 10) return '234' + digits;
+    return digits;
+  };
   const propertyUrl = `${window.location.origin}/property/${property.id}`;
   const waMessage = encodeURIComponent(
     `Hi, I'm interested in your property: ${property.title} at ${property.address}. ${propertyUrl}`
   );
-  const waLink = agentPhone ? `https://wa.me/${agentPhone}?text=${waMessage}` : null;
+  const normalisedAgentPhone = agentPhone ? normaliseNigerianPhone(agentPhone) : '';
+  const waLink = normalisedAgentPhone ? `https://wa.me/${normalisedAgentPhone}?text=${waMessage}` : null;
 
   return (
     <div className="bg-white rounded-2xl shadow-sm overflow-hidden flex flex-col border border-gray-100 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300">
 
       {/* Image slider — clicking image goes to detail page */}
-      <Link to={`/property/${property.id}`} className="block relative h-56 bg-gray-100 group shrink-0">
+      <div className="relative h-56 bg-gray-100 group shrink-0">
+        <Link to={`/property/${property.id}`} aria-label={`View ${property.title}`} className="block w-full h-full">
         <img
           src={images[currentImageIndex].cloudinary_url}
           alt={property.title}
+          loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover"
         />
+        </Link>
 
         {/* Type badge */}
         <div className="absolute top-3 left-3 bg-[#C9A84C] text-black text-xs font-black px-2.5 py-1 rounded-full uppercase tracking-wide shadow">
@@ -74,8 +86,11 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
 
         {/* Save button */}
         <button
+          type="button"
+          aria-label={`${saved ? 'Remove' : 'Save'} ${property.title} ${saved ? 'from' : 'to'} saved properties`}
+          aria-pressed={saved}
           onClick={(e) => { e.preventDefault(); toggleSave(property.id); }}
-          className={`absolute top-3 right-3 p-2 rounded-full backdrop-blur-sm transition-all ${
+          className={`absolute z-10 top-3 right-3 p-2 rounded-full backdrop-blur-sm transition-all ${
             saved ? 'bg-[#C9A84C] text-black' : 'bg-black/40 text-white hover:bg-[#C9A84C] hover:text-black'
           }`}
         >
@@ -93,20 +108,20 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property }) => {
         {/* Nav arrows */}
         {images.length > 1 && (
           <>
-            <button onClick={prevImage} className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity">
+            <button onClick={prevImage} type="button" aria-label="Previous property image" className="absolute z-10 left-2 top-1/2 -translate-y-1/2 bg-black/60 text-white p-2 rounded-full opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity">
               <ChevronLeft size={16} />
             </button>
-            <button onClick={nextImage} className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/50 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity">
+            <button onClick={nextImage} type="button" aria-label="Next property image" className="absolute z-10 right-2 top-1/2 -translate-y-1/2 bg-black/60 text-white p-2 rounded-full opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity">
               <ChevronRight size={16} />
             </button>
-            <div className="absolute bottom-3 right-3 flex gap-1">
+            <div className="absolute z-10 bottom-3 right-3 flex gap-1" aria-label="Choose property image">
               {images.map((_, i) => (
-                <div key={i} className={`w-1.5 h-1.5 rounded-full ${i === currentImageIndex ? 'bg-[#C9A84C]' : 'bg-white/50'}`} />
+                <button key={i} type="button" aria-label={`Show image ${i + 1}`} aria-pressed={i === currentImageIndex} onClick={(e) => { e.preventDefault(); setCurrentImageIndex(i); }} className={`w-3 h-3 rounded-full border border-white/80 ${i === currentImageIndex ? 'bg-[#C9A84C]' : 'bg-black/50'}`} />
               ))}
             </div>
           </>
         )}
-      </Link>
+      </div>
 
       {/* Content */}
       <div className="p-5 flex flex-col flex-grow">

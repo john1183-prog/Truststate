@@ -20,6 +20,8 @@ function getDefaultRouteForRole(role: RoleEnum): string {
       return '/agent';
     case RoleEnum.admin:
       return '/admin';
+    case RoleEnum.lawyer:
+      return '/lawyer';
     default:
       return '/';
   }
@@ -59,6 +61,12 @@ function resolveRedirectTarget(user: UserRead, from?: LocationState['from']): st
 
   if (pathname === '/agent' || pathname.startsWith('/agent/')) {
     if (user.role !== RoleEnum.agent) {
+      return fallback;
+    }
+  }
+
+  if (pathname === '/lawyer' || pathname.startsWith('/lawyer/')) {
+    if (user.role !== RoleEnum.lawyer) {
       return fallback;
     }
   }
@@ -145,7 +153,7 @@ export const LoginPage: React.FC = () => {
             Sign In to Your Account
           </h1>
           <p className="text-sm text-gray-500 mt-1.5">
-            Access your verified agent or administrator workspace.
+            Access your agent, lawyer or administrator workspace.
           </p>
         </div>
 
@@ -217,6 +225,10 @@ export const LoginPage: React.FC = () => {
             </button>
           </div>
         </form>
+
+        <div className="mt-3 text-right"><Link to="/forgot-password" className="text-sm font-semibold text-[#0A0A0A] hover:text-[#b8963e]">Forgot password?</Link></div>
+
+        <p className="text-center text-sm text-gray-500 mt-5">New to Trust Estate? <Link to="/register" className="font-bold text-[#0A0A0A] hover:text-[#b8963e]">Create a professional account</Link></p>
 
         <div className="mt-6 pt-5 border-t border-gray-100 flex justify-center">
           <Link

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
 import { PropertyRead, PropertyTypeEnum, PropertyFilters } from '../types';
@@ -11,6 +11,7 @@ export const HomePage: React.FC = () => {
   const [recentlyAdded, setRecentlyAdded] = useState<PropertyRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const latestRequest = useRef(0);
 
   // Hero search inputs (kept separate from filters so typing doesn't spam requests until debounced)
   const [neighborhoodInput, setNeighborhoodInput] = useState('');
@@ -31,25 +32,28 @@ export const HomePage: React.FC = () => {
     setFilters((prev) => ({ ...prev, property_type: typeInput || undefined }));
   }, [typeInput]);
 
-  const fetchProperties = useCallback(async () => {
+  const fetchProperties = useCallback(async (searchFilters: PropertyFilters = filters) => {
+    const requestId = ++latestRequest.current;
     try {
       setLoading(true);
       const params: Record<string, string | number | boolean> = {};
-      if (filters.neighborhood) params.neighborhood = filters.neighborhood;
-      if (filters.property_type) params.property_type = filters.property_type;
-      if (filters.min_price !== undefined) params.min_price = filters.min_price;
-      if (filters.max_price !== undefined) params.max_price = filters.max_price;
-      if (filters.bedrooms !== undefined) params.bedrooms = filters.bedrooms;
-      if (filters.verified_only) params.verified_only = true;
-      if (filters.sort) params.sort = filters.sort;
+      if (searchFilters.neighborhood) params.neighborhood = searchFilters.neighborhood;
+      if (searchFilters.property_type) params.property_type = searchFilters.property_type;
+      if (searchFilters.min_price !== undefined) params.min_price = searchFilters.min_price;
+      if (searchFilters.max_price !== undefined) params.max_price = searchFilters.max_price;
+      if (searchFilters.bedrooms !== undefined) params.bedrooms = searchFilters.bedrooms;
+      if (searchFilters.verified_only) params.verified_only = true;
+      if (searchFilters.sort) params.sort = searchFilters.sort;
 
       const response = await api.get<PropertyRead[]>('/properties/', { params });
-      setProperties(response.data);
-      setError(null);
+      if (requestId === latestRequest.current) {
+        setProperties(response.data);
+        setError(null);
+      }
     } catch {
-      setError('Failed to load properties. Please try again later.');
+      if (requestId === latestRequest.current) setError('Failed to load properties. Please try again later.');
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, [filters]);
 
@@ -65,7 +69,7 @@ export const HomePage: React.FC = () => {
   }, []);
 
   const hasActiveFilters =
-    !!filters.neighborhood || !!filters.property_type ||
+    !!neighborhoodInput || !!typeInput || !!filters.neighborhood || !!filters.property_type ||
     filters.min_price !== undefined || filters.max_price !== undefined ||
     filters.bedrooms !== undefined || filters.verified_only;
 
@@ -79,7 +83,7 @@ export const HomePage: React.FC = () => {
         <div className="max-w-6xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 bg-[#C9A84C]/15 text-[#C9A84C] text-xs font-bold px-3 py-1.5 rounded-full mb-6 uppercase tracking-wider border border-[#C9A84C]/30">
             <CheckCircle size={13} />
-            100% Verified Listings
+            Admin-reviewed Listings
           </div>
 
           <h1 className="text-4xl md:text-6xl font-black tracking-tight leading-tight mb-5">
@@ -87,11 +91,17 @@ export const HomePage: React.FC = () => {
             <span className="text-[#C9A84C]">actually trust.</span>
           </h1>
           <p className="text-white/60 text-lg max-w-xl mx-auto mb-10">
-            No fake listings. No ghost agents. Just real, verified properties in Nigeria.
+            Browse properties reviewed by the Trust Estate team, with clear agent details and enquiry paths.
           </p>
 
           {/* Search bar */}
-          <div className="bg-white rounded-2xl p-2 flex flex-col md:flex-row max-w-4xl mx-auto shadow-2xl gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              fetchProperties({ ...filters, neighborhood: neighborhoodInput || undefined, property_type: typeInput || undefined });
+            }}
+            className="bg-white rounded-2xl p-2 flex flex-col md:flex-row max-w-4xl mx-auto shadow-2xl gap-2"
+          >
             <div className="flex-1 relative flex items-center">
               <Search className="absolute left-4 text-gray-400" size={18} />
               <input
@@ -115,12 +125,12 @@ export const HomePage: React.FC = () => {
             </select>
 
             <button
-              onClick={fetchProperties}
+              type="submit"
               className="bg-[#C9A84C] hover:bg-[#b8963e] text-black font-black px-8 py-3 rounded-xl transition-colors text-sm"
             >
               Search
             </button>
-          </div>
+          </form>
         </div>
       </section>
 
@@ -128,10 +138,10 @@ export const HomePage: React.FC = () => {
       <section className="bg-white border-b border-gray-100 py-4 px-4">
         <div className="max-w-6xl mx-auto flex flex-wrap justify-center gap-x-8 gap-y-2 text-sm text-gray-500 font-medium">
           {[
-            'Verified listings only',
-            'Verified agent identities',
+            'Admin-reviewed property listings',
+            'Agent identity checks',
             'Direct WhatsApp & phone contact',
-            'No hidden fees',
+            'Clear enquiry paths',
           ].map((t) => (
             <div key={t} className="flex items-center gap-1.5">
               <CheckCircle size={14} className="text-[#C9A84C]" />
@@ -151,7 +161,7 @@ export const HomePage: React.FC = () => {
                 <Clock size={20} className="text-[#C9A84C]" />
                 <h2 className="text-xl font-black text-[#0A0A0A]">Recently Added</h2>
               </div>
-              <span className="text-xs font-bold text-[#C9A84C] uppercase tracking-wider">New this week</span>
+              <span className="text-xs font-bold text-[#8A6B1F] uppercase tracking-wider">Latest additions</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {recentlyAdded.map((p) => (
@@ -161,14 +171,14 @@ export const HomePage: React.FC = () => {
           </section>
         )}
 
-        {/* ── All Verified Listings ─────────────────────────────────────── */}
+        {/* ── All Admin-reviewed Listings ─────────────────────────────────────── */}
         <section className="space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles size={20} className="text-[#C9A84C]" />
               <div>
                 <h2 className="text-xl font-black text-[#0A0A0A]">
-                  {hasActiveFilters ? 'Search Results' : 'Verified Properties'}
+                  {hasActiveFilters ? 'Search Results' : 'Admin-reviewed Properties'}
                 </h2>
                 {!loading && (
                   <p className="text-gray-400 text-sm mt-0.5">
@@ -179,7 +189,15 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          <FilterBar filters={filters} onChange={setFilters} />
+          <FilterBar
+            filters={filters}
+            onChange={setFilters}
+            onClearAll={() => {
+              setNeighborhoodInput('');
+              setTypeInput('');
+              setFilters({ sort: 'newest' });
+            }}
+          />
 
           {loading ? (
             <div className="flex justify-center items-center py-20">

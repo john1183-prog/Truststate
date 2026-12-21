@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -21,12 +22,12 @@ from auth_router import router as auth_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with database.engine.begin() as conn:
-        # Idempotent PostgreSQL schema patch for Legal Services:
-        # - This exists because Base.metadata.create_all() does not alter existing tables or enums.
-        # - It safely upgrades deployed databases (e.g. Neon) that already contain the users table.
-        # - It is temporary/minimal MVP migration infrastructure; a proper migration framework
-        #   (such as Alembic) can be introduced later when schema complexity warrants it.
-        # - Handled safely with IF EXISTS so it executes cleanly on both existing and fresh databases.
+        # Create users first so auth_sessions can reference it on an empty database.
+        await conn.run_sync(
+            lambda sync_conn: models.User.__table__.create(sync_conn, checkfirst=True)
+        )
+
+        # Idempotently add the lawyer role to databases created before Legal Services.
         await conn.execute(text("""
             DO $$
             BEGIN
@@ -39,13 +40,14 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS specializations VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS bio VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS years_of_experience INTEGER;"))
-
-        # Idempotent PostgreSQL schema patch for Authentication (Phase 1):
+        await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS bar_enrollment_number VARCHAR(80);"))
+        await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_bar_enrollment_number ON users (bar_enrollment_number) WHERE bar_enrollment_number IS NOT NULL;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS password_hash VARCHAR;"))
         await conn.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;"))
         await conn.execute(text("UPDATE users SET token_version = 1 WHERE token_version IS NULL;"))
 
-        # asyncpg prepares each statement separately; keep DDL executions separate.
+        # asyncpg prepares each statement separately; do not batch multiple DDL
+        # commands into one text() execution.
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS auth_sessions (
                 id SERIAL PRIMARY KEY,
@@ -68,63 +70,57 @@ async def lifespan(app: FastAPI):
             )
         """))
 
-        # Create new tables on startup (for MVP purposes)
+        # Create remaining tables after users and compatibility patches exist.
         await conn.run_sync(models.Base.metadata.create_all)
 
-    # Seed one default agent so the frontend's hardcoded AGENT_ID=1 resolves to a
-    # real row. There was previously no route to create the users that
-    # properties.agent_id depends on at all. Remove this once real signup/auth exists.
+    # Retire only exact legacy demo identities created by older startup seeding.
+    # Preserve rows and relationships, but never present fictional professionals
+    # as verified or allow their known demo credentials to authenticate.
     async with database.AsyncSessionLocal() as session:
-        result = await session.execute(select(models.User))
-        if result.scalars().first() is None:
-            seed_agent = models.User(
-                name="Demo Agent",
-                email="agent@trustestate.ng",
-                phone="2348012345678",
-                role=models.RoleEnum.agent,
-                is_verified=True,
+        legacy_demos = await session.execute(
+            select(models.User).where(
+                models.User.email.in_([
+                    "agent@trustestate.ng",
+                    "adeleke.legal@trustestate.ng",
+                ])
             )
-            session.add(seed_agent)
-            await session.commit()
-
-        lawyer_result = await session.execute(select(models.User).where(models.User.role == models.RoleEnum.lawyer))
-        if lawyer_result.scalars().first() is None:
-            seed_lawyer = models.User(
-                name="Barrister Tunde Adeleke",
-                email="adeleke.legal@trustestate.ng",
-                phone="2348023456789",
-                role=models.RoleEnum.lawyer,
-                specializations="Title Verification, Due Diligence, Governor's Consent Guidance, Contract Drafting",
-                bio="Over 12 years of specialized property law experience across Lagos and Abuja land registries. Focuses on title verification, deed perfection, and governor's consent processing.",
-                years_of_experience=12,
-                is_verified=True,
-                is_active=True,
+        )
+        changed = False
+        for demo_user in legacy_demos.scalars().all():
+            is_known_demo = (
+                demo_user.email == "agent@trustestate.ng"
+                and demo_user.name == "Demo Agent"
+                and demo_user.role == models.RoleEnum.agent
+            ) or (
+                demo_user.email == "adeleke.legal@trustestate.ng"
+                and demo_user.name == "Barrister Tunde Adeleke"
+                and demo_user.role == models.RoleEnum.lawyer
             )
-            session.add(seed_lawyer)
-            await session.commit()
-
-        # Development-only demo-account password backfill (Phase 2):
-        # Existing demo users may have password_hash=NULL if created before authentication.
-        # Production MUST NEVER automatically assign development/demo passwords.
-        if not security.IS_PRODUCTION:
-            dev_pw_hash = security.hash_password("ChangeMe123!")
-
-            agent_res = await session.execute(
-                select(models.User).where(models.User.email == "agent@trustestate.ng")
-            )
-            agent_user = agent_res.scalar_one_or_none()
-            if agent_user and agent_user.password_hash is None:
-                agent_user.password_hash = dev_pw_hash
-                session.add(agent_user)
-
-            lawyer_res = await session.execute(
-                select(models.User).where(models.User.email == "adeleke.legal@trustestate.ng")
-            )
-            lawyer_user = lawyer_res.scalar_one_or_none()
-            if lawyer_user and lawyer_user.password_hash is None:
-                lawyer_user.password_hash = dev_pw_hash
-                session.add(lawyer_user)
-
+            if is_known_demo:
+                if demo_user.is_active or demo_user.is_verified:
+                    demo_user.is_active = False
+                    demo_user.is_verified = False
+                    demo_user.token_version = (demo_user.token_version or 0) + 1
+                    changed = True
+                await session.execute(
+                    text("DELETE FROM auth_sessions WHERE user_id = :user_id"),
+                    {"user_id": demo_user.id},
+                )
+                changed = True
+                # Listings attributed to a fabricated agent must not remain
+                # publicly approved or marked verified after retiring that identity.
+                if demo_user.role == models.RoleEnum.agent:
+                    listing_result = await session.execute(
+                        update(models.Property)
+                        .where(models.Property.agent_id == demo_user.id)
+                        .values(
+                            status=models.PropertyStatusEnum.pending,
+                            is_verified=False,
+                        )
+                    )
+                    if listing_result.rowcount:
+                        changed = True
+        if changed:
             await session.commit()
 
     yield
@@ -133,29 +129,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Trust Estate MVP API", lifespan=lifespan)
 
-
-@app.get("/health/live", tags=["health"])
-async def liveness_check():
-    return {"status": "alive"}
-
-
-@app.get("/health/ready", tags=["health"])
-async def readiness_check():
-    try:
-        async with database.engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
-    except Exception:
-        logger.exception("Database readiness check failed")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Service temporarily unavailable",
-        )
-    return {"status": "ready"}
-
 # CORS configuration for cross-origin frontend communication with credentials
-allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173")
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "")
 allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
 if "*" in allowed_origins:
+    raise RuntimeError("ALLOWED_ORIGINS must contain explicit origins when credentials are enabled")
+if not allowed_origins:
+    if os.getenv("VERCEL_ENV") == "production" or os.getenv("ENVIRONMENT", "").lower() == "production":
+        raise RuntimeError("ALLOWED_ORIGINS is mandatory in production")
     allowed_origins = ["http://localhost:5173"]
 
 app.add_middleware(
@@ -167,6 +148,36 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+
+
+@app.get("/health/live", tags=["Health"])
+async def health_live():
+    return {"status": "ok"}
+
+
+@app.get("/health/ready", tags=["Health"])
+async def health_ready(db: AsyncSession = Depends(database.get_db)):
+    try:
+        await db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Service is not ready")
+    return {"status": "ready"}
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    if os.getenv("VERCEL") == "1" or os.getenv("VERCEL_ENV") == "production":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.url.path.startswith("/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 # --- Users Routes ---
 
@@ -216,6 +227,22 @@ async def update_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     update_data = user_in.model_dump(exclude_unset=True)
+    if "bar_enrollment_number" in update_data:
+        update_data["bar_enrollment_number"] = (update_data["bar_enrollment_number"] or "").strip().upper() or None
+        enrollment_number = update_data["bar_enrollment_number"]
+        if enrollment_number:
+            duplicate = await db.execute(select(models.User.id).where(
+                models.User.bar_enrollment_number == enrollment_number,
+                models.User.id != user_id,
+            ))
+            if duplicate.scalar_one_or_none():
+                raise HTTPException(status_code=409, detail="This Bar enrollment number is already registered")
+    if db_user.role == models.RoleEnum.lawyer and update_data.get("is_verified") is True:
+        enrollment_number = update_data.get("bar_enrollment_number", db_user.bar_enrollment_number)
+        if not (enrollment_number or "").strip():
+            raise HTTPException(status_code=422, detail="A Bar enrollment number is required before verifying a lawyer")
+    if db_user.role == models.RoleEnum.lawyer and "bar_enrollment_number" in update_data and "is_verified" not in update_data:
+        db_user.is_verified = False
     if "specializations" in update_data and isinstance(update_data["specializations"], list):
         update_data["specializations"] = ", ".join(update_data["specializations"])
     for field, value in update_data.items():
@@ -406,7 +433,12 @@ async def delete_property(
     db: AsyncSession = Depends(database.get_db),
 ):
     """Permanently deletes a property (images cascade automatically). Allowed for admin or owning agent."""
-    result = await db.execute(select(models.Property).where(models.Property.id == property_id))
+    result = await db.execute(
+        select(models.Property)
+        .where(models.Property.id == property_id)
+        .options(selectinload(models.Property.images))
+        .with_for_update()
+    )
     db_property = result.scalar_one_or_none()
     if not db_property:
         raise HTTPException(status_code=404, detail="Property not found")
@@ -420,48 +452,237 @@ async def delete_property(
             detail="Not authorized to delete this property",
         )
 
+    image_urls = [image.cloudinary_url for image in db_property.images]
     await db.delete(db_property)
     await db.commit()
 
+    for image_url in image_urls:
+        try:
+            if not await run_in_threadpool(cloudinary_utils.delete_image, image_url):
+                logger.warning("Cloudinary cleanup was not confirmed for deleted property %s", property_id)
+        except Exception as exc:
+            logger.warning("Cloudinary cleanup failed for deleted property %s: %s", property_id, exc)
+
 @app.post("/properties/{property_id}/images", response_model=schemas.PropertyImageRead, status_code=status.HTTP_201_CREATED)
 async def upload_property_image(
-    property_id: int, 
-    file: UploadFile = File(...), 
+    property_id: int,
+    file: UploadFile = File(...),
     is_main: bool = False,
     current_user: models.User = Depends(security.get_current_user),
     db: AsyncSession = Depends(database.get_db),
 ):
-    """Uploads an image to Cloudinary and saves the URL. Allowed for admin or owning agent."""
-    # Check if property exists
-    result = await db.execute(select(models.Property).where(models.Property.id == property_id))
+    """Upload a property image for its owning agent or an admin."""
+    # Check access before contacting Cloudinary, but do not hold a database lock
+    # while the external upload is in progress.
+    result = await db.execute(
+        select(models.Property).where(models.Property.id == property_id)
+    )
     db_property = result.scalar_one_or_none()
     if not db_property:
         raise HTTPException(status_code=404, detail="Property not found")
 
-    is_admin = current_user.role == models.RoleEnum.admin
-    is_owner = current_user.role == models.RoleEnum.agent and db_property.agent_id == current_user.id
+    def can_manage_property(property_row: models.Property) -> bool:
+        return (
+            current_user.role == models.RoleEnum.admin
+            or (
+                current_user.role == models.RoleEnum.agent
+                and property_row.agent_id == current_user.id
+            )
+        )
 
-    if not (is_admin or is_owner):
+    if not can_manage_property(db_property):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to upload images for this property",
         )
-        
+
     try:
         image_url = await cloudinary_utils.upload_image(file)
-    except Exception as e:
-        logger.error("Cloudinary image upload failed for property %s: %s", property_id, e)
-        raise HTTPException(status_code=500, detail="Image upload failed")
-        
-    new_image = models.PropertyImage(
-        property_id=property_id,
-        cloudinary_url=image_url,
-        is_main=is_main
+    except cloudinary_utils.ImageUploadError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except Exception as exc:
+        logger.error("Cloudinary image upload failed for property %s: %s", property_id, exc)
+        raise HTTPException(status_code=503, detail="Image upload service is unavailable")
+
+    try:
+        # Re-check under lock: the property may have been deleted or its owner
+        # changed while Cloudinary was processing the file.
+        locked_result = await db.execute(
+            select(models.Property)
+            .where(models.Property.id == property_id)
+            .with_for_update()
+        )
+        locked_property = locked_result.scalar_one_or_none()
+        if not locked_property:
+            raise HTTPException(status_code=404, detail="Property not found")
+        if not can_manage_property(locked_property):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Not authorized to upload images for this property",
+            )
+
+        existing_result = await db.execute(
+            select(models.PropertyImage).where(
+                models.PropertyImage.property_id == property_id
+            )
+        )
+        existing_images = existing_result.scalars().all()
+        make_main = is_main or not any(image.is_main for image in existing_images)
+        if make_main:
+            for existing_image in existing_images:
+                existing_image.is_main = False
+
+        new_image = models.PropertyImage(
+            property_id=property_id,
+            cloudinary_url=image_url,
+            is_main=make_main,
+        )
+        db.add(new_image)
+        await db.flush()
+        await db.refresh(new_image)
+        await db.commit()
+        return new_image
+    except HTTPException:
+        await db.rollback()
+        try:
+            if not await run_in_threadpool(cloudinary_utils.delete_image, image_url):
+                logger.warning(
+                    "Cloudinary cleanup was not confirmed after rejected upload for property %s",
+                    property_id,
+                )
+        except Exception as cleanup_exc:
+            logger.warning(
+                "Cloudinary cleanup failed after rejected upload for property %s: %s",
+                property_id,
+                cleanup_exc,
+            )
+        raise
+    except Exception as exc:
+        await db.rollback()
+        try:
+            if not await run_in_threadpool(cloudinary_utils.delete_image, image_url):
+                logger.warning(
+                    "Cloudinary cleanup was not confirmed after failed image save for property %s",
+                    property_id,
+                )
+        except Exception as cleanup_exc:
+            logger.warning(
+                "Cloudinary cleanup failed after image save error for property %s: %s",
+                property_id,
+                cleanup_exc,
+            )
+        logger.error(
+            "Property image metadata could not be saved for property %s: %s",
+            property_id,
+            exc,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Image could not be saved. Please retry.",
+        )
+
+@app.put(
+    "/properties/{property_id}/images/{image_id}/main",
+    response_model=schemas.PropertyImageRead,
+)
+async def set_main_property_image(
+    property_id: int,
+    image_id: int,
+    current_user: models.User = Depends(security.get_current_user),
+    db: AsyncSession = Depends(database.get_db),
+):
+    """Set one image as the main image for a property owned by the caller or managed by an admin."""
+    property_result = await db.execute(
+        select(models.Property).where(models.Property.id == property_id).with_for_update()
     )
-    db.add(new_image)
+    db_property = property_result.scalar_one_or_none()
+    if not db_property:
+        raise HTTPException(status_code=404, detail="Property not found")
+
+    if not (
+        current_user.role == models.RoleEnum.admin
+        or (current_user.role == models.RoleEnum.agent and db_property.agent_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Not authorized to manage images for this property")
+
+    image_result = await db.execute(
+        select(models.PropertyImage).where(
+            models.PropertyImage.id == image_id,
+            models.PropertyImage.property_id == property_id,
+        )
+    )
+    target_image = image_result.scalar_one_or_none()
+    if not target_image:
+        raise HTTPException(status_code=404, detail="Property image not found")
+
+    images_result = await db.execute(
+        select(models.PropertyImage).where(models.PropertyImage.property_id == property_id)
+    )
+    for image in images_result.scalars().all():
+        image.is_main = image.id == image_id
+
     await db.commit()
-    await db.refresh(new_image)
-    return new_image
+    await db.refresh(target_image)
+    return target_image
+
+
+@app.delete(
+    "/properties/{property_id}/images/{image_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_property_image(
+    property_id: int,
+    image_id: int,
+    current_user: models.User = Depends(security.get_current_user),
+    db: AsyncSession = Depends(database.get_db),
+):
+    """Delete a property image; only the owning agent or an admin may manage it."""
+    property_result = await db.execute(
+        select(models.Property).where(models.Property.id == property_id).with_for_update()
+    )
+    db_property = property_result.scalar_one_or_none()
+    if not db_property:
+        raise HTTPException(status_code=404, detail="Property not found")
+
+    if not (
+        current_user.role == models.RoleEnum.admin
+        or (current_user.role == models.RoleEnum.agent and db_property.agent_id == current_user.id)
+    ):
+        raise HTTPException(status_code=403, detail="Not authorized to manage images for this property")
+
+    image_result = await db.execute(
+        select(models.PropertyImage).where(
+            models.PropertyImage.id == image_id,
+            models.PropertyImage.property_id == property_id,
+        )
+    )
+    image = image_result.scalar_one_or_none()
+    if not image:
+        raise HTTPException(status_code=404, detail="Property image not found")
+
+    cloudinary_url = image.cloudinary_url
+    await db.delete(image)
+    await db.flush()
+
+    remaining_result = await db.execute(
+        select(models.PropertyImage)
+        .where(models.PropertyImage.property_id == property_id)
+        .order_by(models.PropertyImage.id.asc())
+    )
+    remaining_images = remaining_result.scalars().all()
+    if remaining_images and not any(item.is_main for item in remaining_images):
+        remaining_images[0].is_main = True
+
+    await db.commit()
+
+    # The database remains authoritative if Cloudinary is temporarily unavailable.
+    # Log a cleanup failure so the orphaned asset can be reconciled operationally.
+    try:
+        if not await run_in_threadpool(cloudinary_utils.delete_image, cloudinary_url):
+            logger.warning("Cloudinary asset cleanup was not confirmed for property image %s", image_id)
+    except Exception as exc:
+        logger.warning("Cloudinary asset cleanup failed for property image %s: %s", image_id, exc)
+
 
 # --- Inspection Request Routes ("Schedule a View" / Enquiries) ---
 
@@ -473,9 +694,14 @@ async def upload_property_image(
 async def create_inspection_request(
     property_id: int,
     request_in: schemas.InspectionRequestCreate,
+    request: Request,
     db: AsyncSession = Depends(database.get_db),
 ):
     """Public route: a seeker requests to schedule a view of an approved property."""
+    client_ip = security.get_client_ip(request)
+    phone = "".join(character for character in request_in.phone if character.isdigit())
+    await security.consume_rate_limit(security.rate_limit_key("public:inspection:ip", client_ip), 10, 60, db)
+    await security.consume_rate_limit(security.rate_limit_key("public:inspection:phone", phone), 3, 60, db)
     result = await db.execute(
         select(models.Property)
         .where(models.Property.id == property_id)
@@ -557,6 +783,7 @@ async def update_inspection_request(
         select(models.InspectionRequest)
         .where(models.InspectionRequest.id == inspection_id)
         .options(selectinload(models.InspectionRequest.property))
+        .with_for_update()
     )
     db_request = result.scalar_one_or_none()
     if not db_request:
@@ -575,7 +802,31 @@ async def update_inspection_request(
             detail="Not authorized to update this inspection request",
         )
 
+    if is_owner:
+        allowed_transitions = {
+            models.InspectionStatusEnum.pending: {
+                models.InspectionStatusEnum.confirmed,
+                models.InspectionStatusEnum.cancelled,
+            },
+            models.InspectionStatusEnum.confirmed: {
+                models.InspectionStatusEnum.completed,
+                models.InspectionStatusEnum.cancelled,
+            },
+        }
+        if request_in.status not in allowed_transitions.get(db_request.status, set()):
+            raise HTTPException(status_code=409, detail="This inspection is closed or cannot make that transition")
+
+    previous_status = db_request.status
     db_request.status = request_in.status
+    if is_admin and previous_status != request_in.status and db_request.property is not None:
+        db.add(models.Notification(
+            user_id=db_request.property.agent_id,
+            recipient_role=None,
+            notification_type="inspection_status",
+            title="Inspection Request Updated",
+            message=f"An inspection request for {db_request.property.title} was marked {request_in.status.value}.",
+            link="/agent",
+        ))
     await db.commit()
 
     result = await db.execute(
@@ -587,7 +838,7 @@ async def update_inspection_request(
 
 # --- Legal Services Routes ---
 
-@app.get("/lawyers/", response_model=List[schemas.UserRead])
+@app.get("/lawyers/", response_model=List[schemas.LawyerPublicRead])
 async def list_lawyers(
     specialization: Optional[str] = Query(None, description="Filter by specialization tag"),
     db: AsyncSession = Depends(database.get_db),
@@ -612,9 +863,14 @@ async def list_lawyers(
 )
 async def create_legal_request(
     request_in: schemas.LegalRequestCreate,
+    request: Request,
     db: AsyncSession = Depends(database.get_db),
 ):
     """Public route: submit a legal service inquiry or lead."""
+    client_ip = security.get_client_ip(request)
+    phone = "".join(character for character in request_in.phone if character.isdigit())
+    await security.consume_rate_limit(security.rate_limit_key("public:legal:ip", client_ip), 5, 60, db)
+    await security.consume_rate_limit(security.rate_limit_key("public:legal:phone", phone), 3, 60, db)
     # If a specific lawyer is targeted, verify the lawyer exists, is active, and verified
     if request_in.lawyer_id is not None:
         res = await db.execute(
@@ -703,22 +959,117 @@ async def update_legal_request(
     current_user: models.User = Depends(security.require_admin),
     db: AsyncSession = Depends(database.get_db),
 ):
-    """Admin route: update status of a legal request (contacted, completed, cancelled)."""
+    """Admin route: assign a verified lawyer and/or update a legal lead."""
+    updates = request_in.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one field must be provided")
     result = await db.execute(
-        select(models.LegalRequest).where(models.LegalRequest.id == request_id)
+        select(models.LegalRequest).where(models.LegalRequest.id == request_id).with_for_update()
     )
     db_request = result.scalar_one_or_none()
     if not db_request:
         raise HTTPException(status_code=404, detail="Legal request not found")
 
-    db_request.status = request_in.status
-    await db.commit()
+    if "lawyer_id" in updates:
+        new_lawyer_id = updates["lawyer_id"]
+        if new_lawyer_id is not None:
+            lawyer_result = await db.execute(select(models.User).where(
+                models.User.id == new_lawyer_id,
+                models.User.role == models.RoleEnum.lawyer,
+                models.User.is_active == True,
+                models.User.is_verified == True,
+            ))
+            if not lawyer_result.scalar_one_or_none():
+                raise HTTPException(status_code=404, detail="Verified active lawyer not found")
+            if db_request.lawyer_id != new_lawyer_id:
+                previous_lawyer_id = db_request.lawyer_id
+                db_request.lawyer_id = new_lawyer_id
+                if previous_lawyer_id is not None:
+                    db.add(models.Notification(
+                        user_id=previous_lawyer_id, recipient_role=None,
+                        notification_type="legal_request_reassigned",
+                        title="Legal Request Reassigned",
+                        message=f"The inquiry for {db_request.service_type} has been moved to another lawyer.",
+                        link="/lawyer",
+                    ))
+                db.add(models.Notification(
+                    user_id=new_lawyer_id, recipient_role=None,
+                    notification_type="legal_request_assigned",
+                    title="Legal Request Assigned",
+                    message=f"A client inquiry for {db_request.service_type} has been assigned to you.",
+                    link="/lawyer",
+                ))
+        else:
+            previous_lawyer_id = db_request.lawyer_id
+            db_request.lawyer_id = None
+            if previous_lawyer_id is not None:
+                db.add(models.Notification(
+                    user_id=previous_lawyer_id, recipient_role=None,
+                    notification_type="legal_request_unassigned",
+                    title="Legal Request Unassigned",
+                    message=f"The inquiry for {db_request.service_type} is no longer assigned to you.",
+                    link="/lawyer",
+                ))
 
-    result = await db.execute(
-        select(models.LegalRequest)
-        .where(models.LegalRequest.id == request_id)
-        .options(selectinload(models.LegalRequest.lawyer))
-    )
+    if "status" in updates:
+        previous_status = db_request.status
+        db_request.status = updates["status"]
+        if db_request.lawyer_id is not None and previous_status != db_request.status:
+            db.add(models.Notification(
+                user_id=db_request.lawyer_id, recipient_role=None,
+                notification_type="legal_request_status_admin",
+                title="Legal Request Status Updated",
+                message=f"An administrator changed the {db_request.service_type} inquiry to {db_request.status.value}.",
+                link="/lawyer",
+            ))
+    await db.commit()
+    result = await db.execute(select(models.LegalRequest).where(
+        models.LegalRequest.id == request_id
+    ).options(selectinload(models.LegalRequest.lawyer)))
+    return result.scalar_one()
+
+
+@app.patch("/lawyer/legal-requests/{request_id}", response_model=schemas.LegalRequestRead)
+async def update_lawyer_legal_request(
+    request_id: int,
+    request_in: schemas.LegalRequestLawyerUpdate,
+    current_user: models.User = Depends(security.require_verified_lawyer),
+    db: AsyncSession = Depends(database.get_db),
+):
+    """A verified lawyer may update only a lead assigned to their own account."""
+    if request_in.status == models.LegalRequestStatusEnum.pending:
+        raise HTTPException(status_code=422, detail="Lawyers cannot return a request to the pending queue")
+    result = await db.execute(select(models.LegalRequest).where(
+        models.LegalRequest.id == request_id,
+        models.LegalRequest.lawyer_id == current_user.id,
+    ).with_for_update())
+    db_request = result.scalar_one_or_none()
+    if not db_request:
+        raise HTTPException(status_code=404, detail="Assigned legal request not found")
+    allowed_transitions = {
+        models.LegalRequestStatusEnum.pending: {
+            models.LegalRequestStatusEnum.contacted,
+            models.LegalRequestStatusEnum.cancelled,
+        },
+        models.LegalRequestStatusEnum.contacted: {
+            models.LegalRequestStatusEnum.completed,
+            models.LegalRequestStatusEnum.cancelled,
+        },
+    }
+    if request_in.status not in allowed_transitions.get(db_request.status, set()):
+        raise HTTPException(status_code=409, detail="This legal request is already closed or cannot make that transition")
+    db_request.status = request_in.status
+    db.add(models.Notification(
+        user_id=None, recipient_role=models.RoleEnum.admin,
+        notification_type="legal_request_status",
+        title="Lawyer Updated a Legal Request",
+        message=f"The assigned lawyer marked a {db_request.service_type} request as {request_in.status.value}.",
+        link="/admin?tab=legal_requests",
+    ))
+    await db.commit()
+    result = await db.execute(select(models.LegalRequest).where(
+        models.LegalRequest.id == request_id
+    ).options(selectinload(models.LegalRequest.lawyer)))
     return result.scalar_one()
 
 # --- Notifications Routes ---

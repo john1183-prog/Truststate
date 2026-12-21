@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from typing import List, Optional
 from datetime import datetime
 from models import RoleEnum, PropertyTypeEnum, PropertyStatusEnum, InspectionStatusEnum, LegalRequestStatusEnum
@@ -12,6 +12,7 @@ class UserBase(BaseModel):
     specializations: Optional[List[str]] = None
     bio: Optional[str] = None
     years_of_experience: Optional[int] = None
+    bar_enrollment_number: Optional[str] = Field(default=None, min_length=3, max_length=80)
 
     @field_validator("specializations", mode="before")
     @classmethod
@@ -26,6 +27,14 @@ class UserCreate(UserBase):
 class UserRegister(UserBase):
     password: str = Field(min_length=8, max_length=128)
 
+    @model_validator(mode="after")
+    def require_lawyer_enrollment_number(self):
+        if self.bar_enrollment_number is not None:
+            self.bar_enrollment_number = self.bar_enrollment_number.strip().upper() or None
+        if self.role == RoleEnum.lawyer and not self.bar_enrollment_number:
+            raise ValueError("A Nigerian Bar enrollment number is required for lawyer registration")
+        return self
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
@@ -36,6 +45,7 @@ class UserUpdate(BaseModel):
     specializations: Optional[List[str]] = None
     bio: Optional[str] = None
     years_of_experience: Optional[int] = None
+    bar_enrollment_number: Optional[str] = Field(default=None, min_length=3, max_length=80)
 
 class UserRead(UserBase):
     id: int
@@ -43,8 +53,35 @@ class UserRead(UserBase):
     is_active: bool = True
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+# Public-facing user projections deliberately exclude account email and internal state.
+class AgentPublicRead(BaseModel):
+    id: int
+    name: str
+    phone: str
+    is_verified: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LawyerPublicRead(BaseModel):
+    id: int
+    name: str
+    phone: str
+    specializations: Optional[List[str]] = None
+    bio: Optional[str] = None
+    years_of_experience: Optional[int] = None
+    is_verified: bool
+
+    @field_validator("specializations", mode="before")
+    @classmethod
+    def parse_specializations(cls, v):
+        if isinstance(v, str):
+            return [s.strip() for s in v.split(",") if s.strip()]
+        return v
+
+    model_config = ConfigDict(from_attributes=True)
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -53,6 +90,15 @@ class TokenResponse(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
     new_password: str = Field(min_length=8, max_length=128)
 
 # --- Property Image Schemas ---
@@ -67,8 +113,7 @@ class PropertyImageRead(PropertyImageBase):
     id: int
     property_id: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # --- Property Schemas ---
 class PropertyBase(BaseModel):
@@ -111,11 +156,10 @@ class PropertyRead(PropertyBase):
     status: PropertyStatusEnum
     views: int = 0
     created_at: datetime
-    agent: UserRead
+    agent: AgentPublicRead
     images: List[PropertyImageRead] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # Lightweight summary used inside InspectionRequestRead — avoids re-fetching
 # the whole property (with its images/agent) just to show which listing an
@@ -125,8 +169,7 @@ class PropertySummary(BaseModel):
     title: str
     neighborhood: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # --- Inspection Request Schemas ("Schedule a View" / Enquiries) ---
 class InspectionRequestBase(BaseModel):
@@ -149,14 +192,12 @@ class InspectionRequestRead(InspectionRequestBase):
     created_at: datetime
     property: PropertySummary
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # --- Legal Services Schemas ---
 class LawyerSummary(BaseModel):
     id: int
     name: str
-    email: EmailStr
     phone: str
     specializations: Optional[List[str]] = None
     bio: Optional[str] = None
@@ -170,8 +211,7 @@ class LawyerSummary(BaseModel):
             return [s.strip() for s in v.split(",") if s.strip()]
         return v
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class LegalRequestBase(BaseModel):
     name: str
@@ -185,6 +225,11 @@ class LegalRequestCreate(LegalRequestBase):
     pass
 
 class LegalRequestUpdate(BaseModel):
+    status: Optional[LegalRequestStatusEnum] = None
+    lawyer_id: Optional[int] = None
+
+
+class LegalRequestLawyerUpdate(BaseModel):
     status: LegalRequestStatusEnum
 
 class LegalRequestRead(LegalRequestBase):
@@ -193,8 +238,7 @@ class LegalRequestRead(LegalRequestBase):
     created_at: datetime
     lawyer: Optional[LawyerSummary] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # --- Notification Schemas ---
 class NotificationRead(BaseModel):
@@ -206,8 +250,7 @@ class NotificationRead(BaseModel):
     is_read: bool
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class NotificationUnreadCount(BaseModel):
     unread_count: int

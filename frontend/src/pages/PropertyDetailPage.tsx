@@ -84,7 +84,7 @@ export const PropertyDetailPage: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#F8F6F1] flex flex-col items-center justify-center gap-4 px-4">
         <p className="text-gray-600 text-center">{error}</p>
-        <Link to="/" className="text-[#C9A84C] font-semibold underline">Back to listings</Link>
+        <Link to="/" className="text-[#8A6B1F] font-semibold underline">Back to listings</Link>
       </div>
     );
   }
@@ -215,7 +215,7 @@ export const PropertyDetailPage: React.FC = () => {
                 </button>
               </div>
 
-              <p className="text-3xl font-black text-[#C9A84C] mt-4">
+              <p className="text-3xl font-black text-[#8A6B1F] mt-4">
                 {formatPrice(property.price, property.property_type)}
               </p>
 

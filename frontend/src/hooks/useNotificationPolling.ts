@@ -59,7 +59,7 @@ export function useNotificationPolling({
         setLoading(false);
       }
     }
-  }, [canPoll, isAdmin, userId]);
+  }, [canPoll, isAdmin]);
 
   useEffect(() => {
     const stopPolling = () => {

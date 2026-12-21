@@ -17,6 +17,31 @@ test.describe('responsive visual smoke checks', () => {
     const legalWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(legalWidth).toBeLessThanOrEqual(1440);
     await page.screenshot({ path: 'test-results/visuals/legal-desktop.png', fullPage: true });
+
+    const suffix = Date.now();
+    await page.goto('/register');
+    await page.locator('#name').fill('Visual Audit Agent');
+    await page.locator('#phone').fill('08012345678');
+    await page.locator('#email').fill(`visual-agent-${suffix}@example.com`);
+    await page.locator('#password').fill(process.env.E2E_ACCOUNT_PASSWORD!);
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    await expect(page.getByText('Application received')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue to Sign In' }).click();
+    await page.locator('#login-email').fill(`visual-agent-${suffix}@example.com`);
+    await page.locator('#login-password').fill(process.env.E2E_ACCOUNT_PASSWORD!);
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/\\/agent$/);
+    await expect(page.getByRole('heading', { name: 'Agent Portal' })).toBeVisible();
+    await page.screenshot({ path: 'test-results/visuals/agent-dashboard-desktop.png', fullPage: true });
+
+    await page.getByRole('button', { name: 'Sign Out' }).click();
+    await page.goto('/login');
+    await page.locator('#login-email').fill(process.env.E2E_ADMIN_EMAIL!);
+    await page.locator('#login-password').fill(process.env.E2E_ADMIN_PASSWORD!);
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/\\/admin$/);
+    await expect(page.getByText('Admin Console')).toBeVisible();
+    await page.screenshot({ path: 'test-results/visuals/admin-dashboard-desktop.png', fullPage: true });
   });
 
   test('mobile homepage navigation and content fit a narrow viewport', async ({ page }) => {

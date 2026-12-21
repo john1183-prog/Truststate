@@ -33,7 +33,10 @@ test.describe('responsive visual smoke checks', () => {
     await expect(page).toHaveURL(/\/agent$/);
     await expect(page.getByRole('heading', { name: 'Agent Portal' })).toBeVisible();
     await page.screenshot({ path: 'test-results/visuals/agent-dashboard-desktop.png', fullPage: true });
-
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: 'test-results/visuals/agent-dashboard-mobile.png', fullPage: true });
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await page.getByRole('button', { name: 'Sign Out' }).click();
     await page.goto('/login');
     await page.locator('#login-email').fill(process.env.E2E_ADMIN_EMAIL!);
@@ -42,6 +45,9 @@ test.describe('responsive visual smoke checks', () => {
     await expect(page).toHaveURL(/\/admin$/);
     await expect(page.getByText('Admin Console')).toBeVisible();
     await page.screenshot({ path: 'test-results/visuals/admin-dashboard-desktop.png', fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: 'test-results/visuals/admin-dashboard-mobile.png', fullPage: true });
   });
 
   test('mobile homepage navigation and content fit a narrow viewport', async ({ page }) => {

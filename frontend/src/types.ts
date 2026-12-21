@@ -108,6 +108,13 @@ export interface PropertyCreate {
   address: string;
 }
 
+export interface AgentPublicRead {
+  id: number;
+  name: string;
+  phone: string;
+  is_verified: boolean;
+}
+
 export interface PropertyRead {
   title: string;
   description: string;
@@ -123,7 +130,7 @@ export interface PropertyRead {
   status: PropertyStatusEnum;
   views: number;
   created_at: string;
-  agent: UserRead;
+  agent: AgentPublicRead;
   images: PropertyImageRead[];
 }
 
@@ -199,9 +206,9 @@ export type LegalServiceType = typeof LEGAL_SERVICES[number];
 export interface LawyerSummary {
   id: number;
   name: string;
-  email?: string;
   phone: string;
   specializations?: string[];
+  bio?: string;
   years_of_experience?: number;
   is_verified: boolean;
 }

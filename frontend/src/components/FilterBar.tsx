@@ -26,15 +26,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({ filters, onChange, onClear
   ].filter(Boolean).length;
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex flex-wrap items-center gap-3">
-      <div className="flex items-center gap-1.5 text-gray-400 text-xs font-bold uppercase tracking-wider mr-1">
+    <div className="bg-white rounded-2xl border border-[#E9E7E0] shadow-[0_4px_18px_rgba(16,17,20,0.035)] p-4 sm:p-5 flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-1.5 text-[#62656D] text-[10px] font-extrabold uppercase tracking-[0.15em] mr-1">
         <SlidersHorizontal size={14} />
         Filters
       </div>
 
       {/* Price */}
       <select
-        className="text-sm px-3 py-2 rounded-lg border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-[#C9A84C] text-gray-700"
+        className="text-sm px-3 py-2.5 rounded-xl border border-[#E3E1DA] bg-[#FAF9F6] focus:outline-none focus:ring-2 focus:ring-[#C9A84C] text-[#3F4249] font-medium"
         value={PRICE_PRESETS.findIndex(
           (p) => p.min === filters.min_price && p.max === filters.max_price
         )}
